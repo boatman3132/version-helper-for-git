@@ -21,7 +21,8 @@
     "dev": "GIT_SIMPLE_DEV=1 electron .",
     "build:win": "node scripts/fetch-git.js win32-x64 && electron-builder --win --x64",
     "build": "node scripts/build-all.js",
-    "verify": "node scripts/verify.js"
+    "verify": "node scripts/verify.js",
+    "docs": "node scripts/docs.js"
   },
   "dependencies": {
     "dugite": "^3.3.4"
@@ -29,6 +30,7 @@
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "marked": "^18.4.4",
     "playwright-core": "^1.66.1"
   },
   "build": {
