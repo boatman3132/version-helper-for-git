@@ -71,10 +71,14 @@ const handlers = {
   },
   close: async () => { current = null; },
   state: async () => look(),
+  getIdentity: async () => git.getIdentity(current, settings().identity),
   setIdentity: async ({ name, email }) => {
     const n = String(name ?? '').replace(/[<>\n]/g, '').trim();
     if (!n) throw new git.FriendlyError('請輸入你的名字。', 'BAD_NAME');
-    saveSettings({ identity: { name: n, email: String(email ?? '').replace(/[<>\s]/g, '') || undefined } });
+    if (!/[^\s.,:;'"\\]/.test(n)) throw new git.FriendlyError('名字不能只有標點符號。', 'BAD_NAME'); // Git 不接受
+    const identity = { name: n, email: String(email ?? '').replace(/[<>\s]/g, '') };
+    saveSettings({ identity });
+    return identity;
   },
   getCommit: async (a) => git.getCommit(need(), { ...a, full: isFull() }),
   exportFile: async ({ sha, path: file, time }) => {

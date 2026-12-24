@@ -54,6 +54,7 @@ async function start(name, settings) {
       const size = (w2, h2) => app.evaluate(({ BrowserWindow }, s) => { const win = BrowserWindow.getAllWindows()[0]; win.setMinimumSize(900, 500); win.setContentSize(...s); }, [w2, h2]);
       await size(924, 560); await w.waitForFunction(() => innerWidth === 924);
       const out = await w.evaluate(() => [...document.querySelectorAll('.shell *, dialog, dialog *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => `${e.tagName}.${e.className} ${e.textContent.slice(0, 30)}`));
+      out.push(...await w.evaluate(() => [...document.querySelectorAll('dialog .btn, .field-error:not(:empty)')].filter((e) => { const r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }).map((e) => `看不到「${e.textContent}」`)));
       const top = await w.evaluate(() => document.querySelector('.top')?.offsetHeight ?? 0);
       if (top > 66) out.push(`上方工具列換行了（${top}）`);
       if (SHOTS) await w.screenshot({ path: path.join(SHOTS, `${name}-小${n}.png`) });
@@ -86,6 +87,10 @@ const flows = {
     await t.b('取消上一次提交'); await t.dlg('取消提交'); await w.waitForFunction(() => document.querySelector('#message')?.value === '改去台東'); await w.click('#commit'); await t.see('所有修改都已經儲存');
     // 放棄修改
     t.write('預算.txt', '改壞了'); await t.reload(1); await t.b('放棄修改'); await t.dlg('放棄修改'); await t.see('已放棄 1 個檔案'); assert.equal(t.read('預算.txt'), '一萬\n');
+    // 檔案換成同名的資料夾，存了又取消：只放棄原本的檔案時會先提醒，新檔案還在；一起放棄時，新檔案移到垃圾桶
+    fs.unlinkSync(path.join(t.dir, '預算.txt')); t.write('預算.txt/細項.txt', '剛寫好的'); await t.save('拆成細項'); await t.b('取消上一次提交'); await t.dlg('取消提交'); await w.locator('.file').nth(1).waitFor();
+    await t.menu('預算.txt 的更多選項', '放棄這個檔案的修改…'); await t.dlg('放棄修改'); await t.dlgSee('在同一個位置'); await t.shot('2擋住'); await t.dlg('知道了'); assert.equal(t.read('預算.txt/細項.txt'), '剛寫好的');
+    await t.b('放棄修改'); await t.dlg('放棄修改'); await t.see('已放棄 2 個檔案'); assert.equal(t.read('預算.txt'), '一萬\n'); const bin = path.join(t.root, 'trash'); assert.ok(fs.readdirSync(bin).some((d) => fs.existsSync(path.join(bin, d, '預算.txt/細項.txt'))));
     // 時光旅行：有未儲存的修改時會先詢問
     t.write('預算.txt', '兩萬\n'); await t.reload(1); await t.page('history'); await w.locator('.commit', { hasText: '第一版行程' }).click();
     await t.b(/加標籤/); await w.getByRole('textbox', { name: '標籤名稱' }).fill('客戶 確認版'); await t.dlg(/加上標籤/); await t.see('客戶-確認版');
@@ -170,6 +175,40 @@ const flows = {
     await t.see('已切換到簡單模式'); await w.locator('#nav-cloud').waitFor(); await t.see('1 個檔案有修改'); assert.equal(await w.locator('#nav-reflog, #nav-stash').count(), 0); assert.equal(t.settings().mode, 'simple'); assert.equal(await w.inputValue('#message'), '');
     // 簡單模式不會出現「暫時收起」
     await t.page('history'); await t.log('初稿').click(); await t.see('資料夾現在就是這個版本'); assert.equal(await w.getByText(/Cherry-pick|Revert|Reset|Rebase|Stash/).count(), 0);
+    await t.end();
+  },
+  async 修改名字() {
+    const t = await start('H'); const { w } = t; const dlg = w.locator('dialog'); const rc = path.join(t.root, 'home/.gitconfig'); const old = fs.existsSync(rc) ? fs.readFileSync(rc, 'utf8') : '';
+    const [name, email] = ['你的名字', '電子郵件'].map((x) => dlg.getByRole('textbox', { name: x })); const settings = async () => { await w.click('#settings'); await t.dlgSee('使用模式'); };
+    const authors = async () => (await git.run(t.dir, ['log', '--format=%an <%ae>'])).stdout.trim().split('\n'); const none = 'user@version-helper.invalid';
+    await git.initRepo(t.dir); t.write('a.txt', '1\n'); await t.open(); await t.reload(1);
+    // 第一次儲存時填錯了；填完按 Enter 就可以
+    await w.fill('#message', '一'); await w.click('#commit'); await t.see('你的名字是？'); await t.shot('1第一次'); await dlg.getByRole('textbox', { name: '名字', exact: true }).fill('王小名'); await w.keyboard.press('Enter'); await t.see('已儲存 1 個檔案的版本');
+    // 到設定修改：取消不會改變；不能清空，也不能只有標點符號
+    await settings(); assert.equal(await name.inputValue(), '王小名'); assert.equal(await email.inputValue(), ''); await name.fill('不要存'); await t.dlg('取消'); await settings(); assert.equal(await name.inputValue(), '王小名');
+    await name.fill(' '); await t.dlg('套用'); await t.dlgSee('請輸入你的名字。'); await name.fill('...'); await t.dlg('套用'); await t.dlgSee('名字不能只有標點符號。'); await t.small('設定'); await name.fill(' 王小明 '); await t.shot('2設定'); await w.keyboard.press('Enter'); await t.see('名字已改成「王小明」');
+    // 從下一個版本開始使用，以前的不變
+    t.write('a.txt', '2\n'); await t.save('二'); assert.deepEqual(await authors(), [`王小明 <${none}>`, `王小名 <${none}>`]);
+    // 名字和模式一起改；完整模式裡一樣可以改
+    await settings(); await name.fill('小明'); await dlg.getByText('完整 Git 模式').click(); await t.dlg('套用'); await t.see('已切換到完整 Git 模式，名字已改成「小明」');
+    await settings(); await email.fill('ming@example.invalid'); await t.dlg('套用'); await t.see('電子郵件已更新'); const commit = async (m) => { t.write('a.txt', `${m}\n`); await t.reload(1); await w.getByRole('button', { name: '全部加入' }).click(); await w.locator('.zone.staged .file').waitFor(); await w.fill('#message', m); await w.click('#commit'); await t.see('已提交 1 個檔案'); };
+    await commit('三'); assert.equal((await authors())[0], '小明 <ming@example.invalid>');
+    // 專案自己指定的名字優先，設定裡會說明；只換模式時不會動到名字
+    await git.run(t.dir, ['config', 'user.name', '工作用']); await settings(); await t.dlgSee('目前的專案另外指定了名字「工作用」'); assert.equal(await name.inputValue(), '小明'); await t.shot('3專案指定'); await dlg.getByText('簡單模式', { exact: true }).click(); await t.dlg('套用'); await t.see(/^已切換到簡單模式$/);
+    t.write('a.txt', '4\n'); await t.save('四'); assert.equal((await authors())[0], '工作用 <ming@example.invalid>'); await git.run(t.dir, ['config', '--unset', 'user.name']);
+    assert.deepEqual(t.settings().identity, { name: '小明', email: 'ming@example.invalid' }); assert.equal(fs.existsSync(rc) ? fs.readFileSync(rc, 'utf8') : '', old);
+    await t.end();
+  },
+  async 電腦上已經有名字() {
+    const t = await start('I'); const { w } = t; const dlg = w.locator('dialog'); const rc = path.join(t.root, 'home/.gitconfig'); fs.appendFileSync(rc, '[user]\n\tname = 電腦名字\n\temail = pc@example.invalid\n'); const global = fs.readFileSync(rc, 'utf8');
+    const name = dlg.getByRole('textbox', { name: '你的名字' }); const last = async () => (await git.run(t.dir, ['log', '-1', '--format=%an <%ae>'])).stdout.trim();
+    // 開始畫面就看得到；沒有修改的話，App 不會另外記一份
+    await w.click('#settings'); await t.dlgSee('現在用的是這台電腦的 Git 設定'); assert.equal(await name.inputValue(), '電腦名字'); assert.equal(await dlg.getByRole('textbox', { name: '電子郵件' }).inputValue(), 'pc@example.invalid'); await t.shot('1設定'); await dlg.getByText('完整 Git 模式').click(); await t.dlg('套用'); await t.see(/^已切換到完整 Git 模式$/); assert.equal(t.settings().identity, undefined);
+    await w.click('#settings'); await dlg.getByText('簡單模式', { exact: true }).click(); await t.dlg('套用'); await t.see(/^已切換到簡單模式$/);
+    await git.initRepo(t.dir); t.write('a.txt', '1\n'); await t.open(); await t.save('一'); assert.equal(await last(), '電腦名字 <pc@example.invalid>');
+    // 在 App 裡修改會有作用，而且不會動到電腦的 Git 設定
+    await w.click('#settings'); await name.fill('小華'); await t.dlg('套用'); await t.see('名字已改成「小華」'); t.write('a.txt', '2\n'); await t.save('二'); assert.equal(await last(), '小華 <pc@example.invalid>'); assert.equal(fs.readFileSync(rc, 'utf8'), global);
+    await w.click('#settings'); await t.dlgSee('使用模式'); assert.equal(await dlg.getByText('這台電腦的 Git 設定').count(), 0); await w.evaluate(() => document.querySelector('.toast')?.remove()); await name.fill('小華 '); await t.dlg('套用'); await dlg.waitFor({ state: 'detached' }); assert.equal(await w.locator('.toast').count(), 0); // 只多了空格，不算修改
     await t.end();
   },
   async 暫存區與暫時收起() {

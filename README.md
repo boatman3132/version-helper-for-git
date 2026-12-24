@@ -8,8 +8,8 @@
 
 | 你的電腦 | 安裝檔 |
 | --- | --- |
-| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.3.0/VersionHelper-0.3.0-mac-arm64.dmg)**（183 MB） |
-| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.3.0/VersionHelper-0.3.0-win-x64.exe)**（150 MB） |
+| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.3.1/VersionHelper-0.3.1-mac-arm64.dmg)**（183 MB） |
+| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.3.1/VersionHelper-0.3.1-win-x64.exe)**（150 MB） |
 
 免費使用，也不需要另外安裝 Git。目前不支援 Intel 晶片的 Mac。
 
@@ -46,7 +46,7 @@
 ## 開始使用
 
 1. 選擇或拖入一個資料夾，按「開始管理」。
-2. 改完檔案後，在「儲存版本」寫下這次改了什麼，按「儲存這個版本」。
+2. 改完檔案後，在「儲存版本」寫下這次改了什麼，按「儲存這個版本」。第一次會問你的名字，之後可以在「設定」修改。
 3. 想回到過去時，到「歷史紀錄」選一個版本。「轉移」是先去看看當時的樣子，「恢復」是確定要用回當時的內容。
 
 每個步驟的圖片，以及分支、還原和雲端備份的用法，都在[說明書](docs/guide.md)裡。
@@ -62,7 +62,7 @@
 - **簡單模式**（預設）：只有最常用的功能，不需要懂 Git。
 - **完整 Git 模式**：包含簡單模式的全部功能，再加上暫存區、暫時收起、重排等進階功能，一樣全部用滑鼠操作。
 
-![設定：選擇簡單模式或完整 Git 模式](docs/modes.png)
+![設定：修改名字，選擇簡單模式或完整 Git 模式](docs/modes.png)
 
 <details>
 <summary>功能對照表（附 Git 原詞）</summary>

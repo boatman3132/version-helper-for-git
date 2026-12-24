@@ -52,6 +52,26 @@ describe('同名的檔案和資料夾', { concurrency: 4 }, () => {
       await p.done();
     });
   }
+  // 新檔案已經暫存（完整 Git 模式），或是取消提交後留下來的（兩種模式都會遇到）
+  const KEPT = {
+    '加入暫存區': async (p) => full.stage(p.dir, { paths: (await git.getState(p.dir)).changes.map((c) => c.path) }),
+    '存了又取消': async (p) => { await p.save('換掉'); await git.undoCommit(p.dir); },
+  };
+  const RENAMED = { path: 'Readme.txt', swap: async (p) => { await git.run(p.dir, ['mv', 'Readme.txt', 'README.txt']); await p.write('README.txt', MINE); } };
+  for (const [how, s] of Object.entries({ ...SWAPS, '只改檔名的大小寫': RENAMED })) for (const [way, keep] of Object.entries(KEPT)) {
+    it(`${how}，${way}之後：只放棄原本的檔案`, async () => {
+      for (const again of [false, true]) { // again：之後又改過，所以最新的內容 Git 也沒有
+        const p = await project(); await git.initRepo(p.dir); await p.write('名單', '1\n'); await p.write('資料/一.txt', '1\n'); await p.write('Readme.txt', '1\n'); await p.save('起點');
+        await s.swap(p); const mine = (await git.getState(p.dir)).changes.find((c) => c.kind === 'new').path;
+        if (again) await p.write(mine, '第一次寫的'); await keep(p); await p.write(mine, MINE);
+        const err = await git.discard(p.dir, { paths: [s.path], trash: p.trash }).then(() => null, (e) => e);
+        assert.ok(alive(p), `新內容不見了（${err?.message ?? '沒有錯誤'}）`);
+        if (err) { assert.equal(err.code, 'CLOBBER', err.stack); assert.equal(await p.read(mine), MINE); assert.equal(p.trashed.length, 0); }
+        await git.discard(p.dir, { trash: p.trash }); // 全部放棄：新的移到垃圾桶，原本的放回來
+        assert.ok(alive(p)); assert.equal((await p.read(s.path)).trim(), '1'); assert.deepEqual((await git.getState(p.dir)).changes, []); await p.done();
+      }
+    });
+  }
   it('刪除已加入暫存區、又建立同名檔案時，收起後可以完整放回來', async () => {
     for (const untracked of [true, false]) {
       const p = await base(); fs.unlinkSync(path.join(p.dir, '名單')); await full.stage(p.dir, { paths: ['名單'] }); await p.write('名單', MINE);
@@ -89,13 +109,15 @@ describe('同名的檔案和資料夾', { concurrency: 4 }, () => {
     }
   });
   it('放回收起的新檔案時，位置上已經有同名的檔案或資料夾，會先提醒', async () => {
-    const p = await base(); await p.write('筆記/新.txt', MINE); const { sha } = await full.stashSave(p.dir, { identity }); assert.equal(p.has('筆記'), false);
+    const p = await base(); await p.write('筆記/新.txt', MINE); await p.write('名單', '一起收起\n'); const { sha } = await full.stashSave(p.dir, { identity }); assert.equal(p.has('筆記'), false);
     for (const there of ['筆記', '筆記/新.txt', '筆記/新.txt/更裡面']) {
       await p.write(there, '後來放的'); await p.write('a', '先改這個\n'); await p.save('後來放的');
       await assert.rejects(full.stashApply(p.dir, { sha, identity }), (e) => e.code === 'CLOBBER' && e.data.files[0] === there); assert.deepEqual((await git.getState(p.dir)).changes, []);
       fs.rmSync(path.join(p.dir, '筆記'), { recursive: true }); await p.save('拿掉');
     }
-    assert.equal((await full.stashApply(p.dir, { sha, identity })).conflict, false); assert.equal(await p.read('筆記/新.txt'), MINE); await p.done();
+    // 只有空資料夾擋著時，可以直接放回
+    fs.mkdirSync(path.join(p.dir, '筆記/新.txt/空的'), { recursive: true });
+    assert.equal((await full.stashApply(p.dir, { sha, identity })).conflict, false); assert.equal(await p.read('筆記/新.txt'), MINE); assert.equal(await p.read('名單'), '一起收起\n'); await p.done();
   });
   it('切換、回到過去、合併、重排時，擋住位置的新檔案會先提醒', async () => {
     const p = await project(); await git.initRepo(p.dir); await p.write('a', '1\n'); await p.save('起點');

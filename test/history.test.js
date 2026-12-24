@@ -40,6 +40,15 @@ describe('歷史', { concurrency: 4 }, () => {
     touch(); await git.travel(p.dir, { sha: shas[1] }); touch(); await git.returnToLatest(p.dir); assert.equal(await p.read('a.txt'), '1\n');
     await p.done();
   });
+  it('取消唯一的版本後，要先儲存第一個版本，才能恢復其他分支上的版本', async () => {
+    const p = await project(); await git.initRepo(p.dir); await p.write('a.txt', '1\n'); await p.save('起點');
+    await git.createBranch(p.dir, { name: '草稿' }); await p.write('a.txt', '2\n'); const b = await p.save('草稿改');
+    await git.switchBranch(p.dir, { name: 'main' }); await git.undoCommit(p.dir);
+    await assert.rejects(git.restoreVersion(p.dir, { sha: b.sha, identity }), code('UNBORN')); assert.equal(await p.read('a.txt'), '1\n');
+    await git.discard(p.dir, { trash: p.trash }); await assert.rejects(git.restoreVersion(p.dir, { sha: b.sha, identity }), code('UNBORN'));
+    await p.write('b.txt', 'x\n'); await p.save('重新開始'); await git.restoreVersion(p.dir, { sha: b.sha, identity }); assert.equal(await p.read('a.txt'), '2\n');
+    await p.done();
+  });
   it('不會蓋掉被忽略的檔案', async () => {
     const p = await project(); await git.initRepo(p.dir);
     await p.write('big.bin', '舊'); const a = await p.save('1'); require('fs').unlinkSync(p.dir + '/big.bin'); await p.save('2');

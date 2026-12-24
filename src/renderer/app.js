@@ -97,9 +97,20 @@ async function confirmDiscard(paths) {
   return !!r;
 }
 
-function askIdentity() {
-  const email = h('input.input', { type: 'email', placeholder: '可以不填', 'aria-label': '電子郵件' });
-  return askText({ title: '你的名字是？', text: '每個版本都會記下是誰儲存的。只需要填一次。', label: '名字', placeholder: '例如：王小明', action: '確定', extra: h('div.field', h('label', '電子郵件（可以不填）'), email), run: (name) => call('setIdentity', { name, email: email.value }).then(() => true) });
+/** 名字和電子郵件的欄位，第一次儲存時和設定裡都會用到 */
+function whoFields(who, label) {
+  const name = h('input.input', { type: 'text', value: who.name, placeholder: '例如：王小明', 'aria-label': label, maxlength: 100 });
+  const email = h('input.input', { type: 'email', value: who.email, placeholder: '可以不填', 'aria-label': '電子郵件', maxlength: 200 });
+  return {
+    el: h('div.who', h('div.field', h('label', label), name), h('div.field', h('label', '電子郵件（可以不填）'), email), h('button', { type: 'submit', hidden: true })), // 有兩個欄位時，要有這個按鈕，按 Enter 才會有反應
+    changed: () => name.value.trim() !== (who.name ?? '') || email.value.trim() !== (who.email ?? ''),
+    save: () => call('setIdentity', { name: name.value, email: email.value }),
+  };
+}
+
+async function askIdentity() {
+  const who = whoFields((await call('getIdentity')).usual, '名字');
+  return ask({ title: '你的名字是？', text: ['每個版本都會記下是誰儲存的。', '只需要填一次，之後可以在「設定」修改。'], body: who.el, actions: [CANCEL, { label: '確定', primary: true, run: who.save }] });
 }
 
 /* ───────────── 開啟資料夾 ───────────── */
@@ -202,20 +213,34 @@ addEventListener('drop', (e) => {
 const MODES = { simple: '簡單模式', full: '完整 Git 模式' };
 
 async function openSettings() {
-  if (busy || document.querySelector('dialog')) return;
-  let choice = mode;
+  const blocked = () => busy || document.querySelector('dialog');
+  if (blocked()) return;
+  let id;
+  try { id = await call('getIdentity'); } catch (e) { return showError(e); }
+  if (blocked()) return; // 等待的時候，可能已經打開了別的視窗
+  const who = whoFields(id.usual, '你的名字');
+  const own = [id.project.name && `名字「${id.project.name}」`, id.project.email && `電子郵件「${id.project.email}」`].filter(Boolean).join('和');
+  let [choice, saved] = [mode, null];
   const parts = (...list) => h('span.radio-more', list.map(([t, git]) => h('span.chip', t, git && h('span.term', git))));
   const ok = await ask({
     title: '設定', tone: 'wide',
-    body: h('div', h('h3', '使用模式'), radioCards('mode', [
+    body: h('div', who.el, h('p.hint', '會記在之後儲存的版本上，以前的版本不會改變。'),
+      id.shared && h('p.hint', '現在用的是這台電腦的 Git 設定，在這裡修改只會影響這個 App。'),
+      own && h('p.hint', `目前的專案另外指定了${own}，在這個專案裡會優先使用。`),
+      h('h3', '使用模式'), radioCards('mode', [
       { value: 'simple', title: MODES.simple, text: '只留下最常用的功能，不需要懂 Git 也能用。', more: parts(['儲存版本'], ['回到過去'], ['分支與合併'], ['雲端備份']) },
       { value: 'full', title: MODES.full, text: '給熟悉 Git 的人。包含簡單模式的全部功能，再加上：', more: parts(['暫存區', 'Stage'], ['修改提交', 'Amend'], ['暫時收起', 'Stash'], ['重排', 'Rebase'], ['套用', 'Cherry-pick'], ['抵銷', 'Revert'], ['退回', 'Reset'], ['操作紀錄', 'Reflog'], ['抓取、拉取、推送', 'Fetch / Pull / Push'], ['逐行追溯', 'Blame']) },
     ], mode, (v) => { choice = v; }), h('p.hint', '兩種模式用的是同一份紀錄，隨時可以切換，不會影響你的檔案。')),
-    actions: [CANCEL, { label: '套用', primary: true, run: () => call('setMode', { mode: choice }) }],
+    actions: [CANCEL, { label: '套用', primary: true, run: async () => { if (who.changed()) saved = await who.save(); await call('setMode', { mode: choice }); } }],
   });
-  if (!ok || choice === mode) return;
-  if (repo) await refresh(); else { useMode(choice); render(); }
-  toast(`已切換到${MODES[mode]}`);
+  if (!ok) return;
+  const news = [];
+  if (choice !== mode) {
+    if (repo) await refresh(); else { useMode(choice); render(); }
+    news.push(`已切換到${MODES[mode]}`);
+  }
+  if (saved) news.push(saved.name === id.usual.name ? '電子郵件已更新' : `名字已改成「${saved.name}」`);
+  if (news.length) toast(news.join('，'));
 }
 
 /** 換一套畫面，但留在同一個專案；輸入到一半的說明也保留 */

@@ -15,17 +15,17 @@ const { git, project, home } = require('../test/helpers');
 const root = path.join(__dirname, '..');
 const docs = path.join(root, 'docs');
 const PDF = '版本小幫手-使用說明書.pdf';
-const who = { name: '小華', email: 'user@version-helper.invalid' };
+const who = { name: '小華', email: '' };
 const plan = ['第一天 台北出發，中午到花蓮', '第二天 太魯閣步道', '第三天 台東看日出'];
 
 /** 用指定的日期儲存版本，讓歷史看起來像用了好幾天 */
 function diary(p) {
-  let day = 0;
+  let day = 0; const mail = 'user@version-helper.invalid'; // 沒填電子郵件時，App 用的就是這個
   return async (message, files) => {
     for (const [f, c] of Object.entries(files)) await p.write(f, c);
     const at = new Date(Date.now() - (9 - day++) * 86400e3 - (day * 37 % 50) * 60e3).toISOString();
     await git.run(p.dir, ['add', '-A']);
-    await git.run(p.dir, ['commit', '-q', '-m', message], { env: { GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: who.email, GIT_COMMITTER_NAME: who.name, GIT_COMMITTER_EMAIL: who.email, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } });
+    await git.run(p.dir, ['commit', '-q', '-m', message], { env: { GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: mail, GIT_COMMITTER_NAME: who.name, GIT_COMMITTER_EMAIL: mail, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } });
   };
 }
 
@@ -138,7 +138,11 @@ async function firstUse() {
   await w.fill('#message', '第二天改成泛舟');
   await t.shot('guide/save.png', [[1, w.locator('.files .file')], [2, w.locator('.diff')], [3, w.locator('#message')], [4, t.button('儲存這個版本')]]);
   await t.press('儲存這個版本'); await t.see('已儲存 2 個檔案的版本');
-  await t.press('設定'); await t.dialog().getByText('簡單模式').first().waitFor(); await t.dialog().getByText('完整 Git 模式').waitFor(); await t.press('取消', t.dialog());
+  // 常見問題：換回簡單模式；名字填錯了，改好之後把最新的版本收回再存一次
+  await t.press('設定'); await t.dialog().getByText('簡單模式').first().waitFor(); await t.dialog().getByText('完整 Git 模式').waitFor();
+  await t.dialog().getByLabel('你的名字').fill('小花'); await t.press('套用', t.dialog()); await t.see('名字已改成「小花」');
+  await t.page('history'); await w.locator('.commit').first().click(); await t.press('取消這次提交'); await t.press('取消提交', t.dialog()); await t.see('已取消，檔案內容都還在');
+  await t.press('儲存這個版本'); await t.see('已儲存 2 個檔案的版本'); assert.deepEqual((await git.run(p.dir, ['log', '--format=%an'])).stdout.trim().split('\n'), ['小花', who.name]);
   await t.w.click('#project'); await w.getByRole('menuitem', { name: '回到開始畫面' }).click(); await t.see('最近開啟');
   await t.close();
 }

@@ -543,10 +543,11 @@ function blockerOf(dir, file, counts = () => true) {
 /**
  * 確認 paths 要寫入的位置，沒有被還沒存進版本的東西占住：同名的檔案、同名的資料夾，或上層資料夾其實是一個檔案。
  * leaving：要把刪掉或改過的檔案變回來時使用，列出這次會先移走、所以不算占住位置的檔案。
+ * staged：已經暫存的檔案算不算有存好。動作會連暫存區一起還原時要用 false，否則只有暫存過的新檔案會被清掉。
  */
-async function ensureNotCovering(dir, paths, { leaving } = {}) {
+async function ensureNotCovering(dir, paths, { leaving, staged = true } = {}) {
   const key = (p) => p.normalize('NFC').toLowerCase();
-  const known = new Set([...splitZ(await text(dir, ['ls-files', '-z'])), ...(leaving ?? [])].map(key));
+  const known = new Set([...(staged ? splitZ(await text(dir, ['ls-files', '-z'])) : []), ...(leaving ?? [])].map(key));
   const own = (p) => !known.has(key(p));
   const clash = (leaving ? paths : paths.filter(own)).map((p) => [p, blockerOf(dir, p, own)]).filter(([, mine]) => mine);
   if (!clash.length) return;
@@ -597,13 +598,29 @@ async function assertBranch(dir, name) {
 
 /* ───────────── 身分 ───────────── */
 
-async function identityEnv(dir, fallback) {
-  const get = (k) => text(dir, ['config', '--get', k], { ok: [0, 1] });
-  const [name, email] = await Promise.all([get('user.name'), get('user.email')]);
-  const n = name || fallback?.name;
-  if (!n) throw new FriendlyError('請先告訴我你的名字。', 'IDENTITY');
-  const e = email || fallback?.email || 'user@version-helper.invalid';
-  return { GIT_AUTHOR_NAME: n, GIT_COMMITTER_NAME: n, GIT_AUTHOR_EMAIL: e, GIT_COMMITTER_EMAIL: e };
+/**
+ * 名字和電子郵件的來源。先用 project（這個專案自己指定的），沒有才用 usual（平常用的）。
+ * usual 是使用者在 App 裡填的（mine）；沒填過時，用這台電腦的 Git 設定，這時 shared 是 true。
+ * Git 的設定只讀不改，才不會影響其他 Git 工具。
+ */
+async function getIdentity(dir, mine) {
+  const [project, computer] = [{}, {}];
+  if (dir && !fs.existsSync(dir)) dir = null; // 資料夾剛被移走時，設定還是要打得開
+  const list = splitZ((await run(dir ?? os.homedir(), ['config', '-z', '--show-scope', '--get-regexp', '^user\\.(name|email)$'], { ok: [0, 1] })).stdout);
+  for (let i = 0; i < list.length; i += 2) {
+    const [key, value = ''] = list[i + 1].split('\n');
+    (['local', 'worktree'].includes(list[i]) ? project : computer)[key.slice(5)] = value;
+  }
+  const usual = mine?.name ? { name: mine.name, email: mine.email ?? computer.email } : computer;
+  return { usual, shared: !mine?.name && !!computer.name, project: dir ? project : {} };
+}
+
+async function identityEnv(dir, mine) {
+  const { usual, project } = await getIdentity(dir, mine);
+  const name = project.name || usual.name;
+  if (!name) throw new FriendlyError('請先告訴我你的名字。', 'IDENTITY');
+  const email = project.email || usual.email || 'user@version-helper.invalid';
+  return { GIT_AUTHOR_NAME: name, GIT_COMMITTER_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_EMAIL: email };
 }
 
 /* ───────────── 儲存版本 ───────────── */
@@ -765,7 +782,7 @@ async function discard(dir, { paths, trash }) {
   if (!chosen.length) return { count: 0 };
   const away = chosen.filter((c) => c.kind && c.kind !== 'deleted').map((c) => c.path);
   const back = chosen.filter((c) => c.kind && c.kind !== 'new').map((c) => c.path);
-  await ensureNotCovering(dir, back, { leaving: away });
+  await ensureNotCovering(dir, back, { leaving: away, staged: false });
   await moveToTrash(dir, away, trash);
   await run(dir, ['reset', '-q']);
   if (back.length) await run(dir, ['checkout', '-q', 'HEAD', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: back.join('\0') });
@@ -835,9 +852,10 @@ async function returnToLatest(dir, { loose } = {}) {
 async function restoreVersion(dir, { sha, identity, loose }) {
   needSha(sha);
   if (!(await currentBranch(dir))) throw new FriendlyError('請先回到最新版本，再恢復舊內容。', 'TRAVELING');
+  const head = await headSha(dir);
+  if (!head) throw new FriendlyError('這個分支還沒有版本。請先儲存第一個版本，再恢復成其他版本。', 'UNBORN');
   await ensureClean(dir, { loose });
   const env = await identityEnv(dir, identity);
-  const head = await headSha(dir);
   if (await test(dir, ['diff', '--quiet', head, sha])) throw new FriendlyError('現在的內容和那個版本完全一樣，不需要恢復。', 'SAME');
   await ensureNoClobber(dir, sha);
   const [time, subject] = (await text(dir, ['show', '-s', '--format=%ct%x00%s', sha])).split('\0');
@@ -1455,7 +1473,7 @@ async function createOnGitHub(dir, { name, isPrivate = true, apiBase = 'https://
 
 module.exports = {
   FriendlyError, cleanName, cloudName, stamp, autoMessage, run,
-  inspectFolder, initRepo, recover, getState, getChanges, commit, discard, undoCommit,
+  inspectFolder, initRepo, recover, getState, getChanges, getIdentity, commit, discard, undoCommit,
   switchBranch, travel, returnToLatest, restoreVersion,
   createBranch, renameBranch, deleteBranch, undeleteBranch,
   previewMerge, merge, abortMerge, finishMerge, getConflict, resolveConflict,

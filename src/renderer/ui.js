@@ -64,9 +64,9 @@ function ask({ title, text, body, actions, tone }) {
       try { finish((await a.run()) ?? true); } catch (e) { err.textContent = e.message; btn.disabled = false; }
     };
     const list = actions ?? [{ label: '知道了', value: true, primary: true }];
-    dlg.append(h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); dlg.querySelector('.btn.primary, .btn.danger')?.click(); } },
-      h('h2', title), text && [].concat(text).map((t) => h('p', t)), body, err,
-      h('div.dialog-actions', list.map((a) => button(a.label, (e) => go(a, e.currentTarget), { kind: a.primary ? 'primary' : a.danger ? 'danger' : '', git: a.git })))));
+    dlg.append(h('form', { method: 'dialog', novalidate: true, onsubmit: (e) => { e.preventDefault(); dlg.querySelector('.btn.primary, .btn.danger')?.click(); } },
+      h('h2', title), text && [].concat(text).map((t) => h('p', t)), body,
+      h('div.dialog-foot', err, h('div.dialog-actions', list.map((a) => button(a.label, (e) => go(a, e.currentTarget), { kind: a.primary ? 'primary' : a.danger ? 'danger' : '', git: a.git }))))));
     dlg.addEventListener('cancel', (e) => { e.preventDefault(); if (list.some((a) => a.cancel) || !actions) finish(null); });
     document.body.append(dlg);
     dlg.showModal();

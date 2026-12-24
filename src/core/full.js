@@ -127,6 +127,12 @@ async function stashedNewFiles(dir, sha) {
   return { sha: third, files: splitZ(await text(dir, ['ls-tree', '-r', '-z', third])).map((l) => { const [info, p] = l.split('\t'); return { path: p, oid: info.split(' ')[2] }; }) };
 }
 
+/** 拿掉完全沒有檔案的資料夾。只用 rmdir，裡面有檔案時不會被刪掉 */
+async function dropEmptyDir(at) {
+  for (const e of await fsp.readdir(at, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) await dropEmptyDir(path.join(at, e.name));
+  await fsp.rmdir(at).catch(() => {});
+}
+
 async function stashSave(dir, { message, untracked = true, identity }) {
   await ensureNoOp(dir);
   if (!(await headSha(dir))) throw new FriendlyError('請先建立第一個提交，才能暫時收起修改。', 'UNBORN');
@@ -167,6 +173,7 @@ async function stashApply(dir, { sha, drop = false, identity }) {
   await ensureUnlocked(dir, await pathsBetween(dir, `${sha}^1`, sha));
   const env = await identityEnv(dir, identity);
   const head = await headSha(dir);
+  for (const f of extra.files) await dropEmptyDir(inside(dir, f.path)); // 同名的空資料夾會讓 Git 放不回新檔案
   const apply = (...more) => run(dir, ['stash', 'apply', '-q', ...more, sha], { env, ok: [0, 1, 128] });
   // 先試著連暫存區的狀態一起還原；做不到時 Git 不會動到任何檔案，再改用一般方式
   let r = await apply('--index');

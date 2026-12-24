@@ -1,7 +1,7 @@
 {
   "name": "version-helper-for-git",
   "productName": "版本小幫手 for Git",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "給完全不懂程式的人使用的版本管理工具，全部用滑鼠操作",
   "author": "boatman3132",
   "license": "MIT",

@@ -5,6 +5,7 @@
  *  - 失敗時檔案沒有被改動、有說清楚原因，而且不會卡在做到一半的狀態
  * 用法：npm run test:random -- [同時幾組] [每組幾輪] [每輪幾步] [起始種子]
  * 前面加上 LIKE_WINDOWS=1，會改用 Windows 內建 Git 的預設值。同一個種子每次結果都一樣，方便重現問題；種子是奇數測完整 Git 模式，偶數測簡單模式。
+ * 每四個種子裡有兩個，會更常把檔案和同名的資料夾互換、暫存、取消提交，而且常常只放棄其中幾個檔案。
  */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -26,6 +27,9 @@ async function round(seed, steps, stats, bugs) {
   const chance = (x) => rand() < x;
   const some = (l) => l.filter(() => chance(0.5));
   const loose = seed % 2 === 1;
+  const messy = seed % 4 < 2;
+  const [EDIT, ADD, REMOVE, TO_DIR, TO_FILE, ENDING, RESAVE] = messy ? [0.3, 0.4, 0.48, 0.7, 0.84, 0.88, 0.94] : [0.5, 0.66, 0.78, 0.84, 0.88, 0.91, 0.95];
+  const often = (fn) => Array(messy ? 5 : 1).fill(fn);
   const p = await project();
   const { dir } = p;
   const at = (f) => path.join(dir, f);
@@ -42,13 +46,13 @@ async function round(seed, steps, stats, bugs) {
   const human = () => {
     const files = filesIn(dir); const r = rand();
     try {
-      if (r < 0.5 && files.length) { const f = pick(files); const l = fs.readFileSync(at(f), 'utf8').split('\n'); l[Math.floor(rand() * Math.min(6, l.length))] = token(); fs.writeFileSync(at(f), l.join('\n')); log.push(`改 ${f}`); }
-      else if (r < 0.66) { const f = chance(0.6) ? pick(NAMES) : `新${Math.floor(rand() * 5)}.txt`; if (!fs.existsSync(at(f))) { write(f, `${token()}\n${'y\n'.repeat(5)}`); log.push(`新增 ${f}`); } }
-      else if (r < 0.78 && files.length > 2) { const f = pick(files); fs.unlinkSync(at(f)); log.push(`刪除 ${f}`); }
-      else if (r < 0.84 && files.length) { const f = pick(files.filter((x) => !x.includes(path.sep))); if (f) { fs.unlinkSync(at(f)); write(`${f}/裡面.txt`, `${token()}\n`); log.push(`${f} 換成資料夾`); } }
-      else if (r < 0.88 && fs.existsSync(at('資料')) && fs.statSync(at('資料')).isDirectory()) { fs.rmSync(at('資料'), { recursive: true }); write('資料', `${token()}\n`); log.push('資料 換成檔案'); }
-      else if (r < 0.91 && files.length) { const f = pick(files); const s = fs.readFileSync(at(f), 'utf8'); fs.writeFileSync(at(f), s.includes('\r\n') ? s.replaceAll('\r\n', '\n') : s.replaceAll('\n', '\r\n')); log.push(`換行格式 ${f}`); }
-      else if (r < 0.95 && files.length) { const f = pick(files); fs.writeFileSync(at(f), fs.readFileSync(at(f))); const d = new Date(Date.now() + 3000 + n * 1000); fs.utimesSync(at(f), d, d); log.push(`重新存檔 ${f}`); }
+      if (r < EDIT && files.length) { const f = pick(files); const l = fs.readFileSync(at(f), 'utf8').split('\n'); l[Math.floor(rand() * Math.min(6, l.length))] = token(); fs.writeFileSync(at(f), l.join('\n')); log.push(`改 ${f}`); }
+      else if (r < ADD) { const f = chance(0.6) ? pick(NAMES) : `新${Math.floor(rand() * 5)}.txt`; if (!fs.existsSync(at(f))) { write(f, `${token()}\n${'y\n'.repeat(5)}`); log.push(`新增 ${f}`); } }
+      else if (r < REMOVE && files.length > 2) { const f = pick(files); fs.unlinkSync(at(f)); log.push(`刪除 ${f}`); }
+      else if (r < TO_DIR && files.length) { const f = pick(files.filter((x) => !x.includes(path.sep))); if (f) { fs.unlinkSync(at(f)); write(`${f}/裡面.txt`, `${token()}\n`); log.push(`${f} 換成資料夾`); } }
+      else if (r < TO_FILE && fs.existsSync(at('資料')) && fs.statSync(at('資料')).isDirectory()) { fs.rmSync(at('資料'), { recursive: true }); write('資料', `${token()}\n`); log.push('資料 換成檔案'); }
+      else if (r < ENDING && files.length) { const f = pick(files); const s = fs.readFileSync(at(f), 'utf8'); fs.writeFileSync(at(f), s.includes('\r\n') ? s.replaceAll('\r\n', '\n') : s.replaceAll('\n', '\r\n')); log.push(`換行格式 ${f}`); }
+      else if (r < RESAVE && files.length) { const f = pick(files); fs.writeFileSync(at(f), fs.readFileSync(at(f))); const d = new Date(Date.now() + 3000 + n * 1000); fs.utimesSync(at(f), d, d); log.push(`重新存檔 ${f}`); }
       else if (files.length) { const f = pick(files); const to = `改名${Math.floor(rand() * 4)}.txt`; if (!fs.existsSync(at(to))) { fs.renameSync(at(f), at(to)); log.push(`改名 ${f} → ${to}`); } }
     } catch (e) { if (!['ENOTDIR', 'EEXIST', 'EISDIR'].includes(e.code)) throw e; }
   };
@@ -112,7 +116,7 @@ async function round(seed, steps, stats, bugs) {
   for (let i = 0; i < steps && bugs.length < 12; i++) {
     let s = await git.getState(dir, { full: true });
     while (chance(s.op ? 0.55 : 0.4)) human();
-    if (!s.op && s.branch && chance(0.65)) await git.commit(dir, { message: `先存${i}`, identity }).then(() => log.push(`先存${i}`), () => {});
+    if (!s.op && s.branch && chance(messy ? 0.25 : 0.65)) await git.commit(dir, { message: `先存${i}`, identity }).then(() => log.push(`先存${i}`), () => {});
     s = await git.getState(dir, { full: true });
 
     if (s.op) { // 處理衝突中
@@ -138,11 +142,11 @@ async function round(seed, steps, stats, bugs) {
     const go = () => other.length && act('切換', () => git.switchBranch(dir, { name: pick(other), loose }));
     const back = () => s.traveling && act('回到最新', () => git.returnToLatest(dir, { loose }));
     const both = [save, save, save, go, go, back, back,
-      () => act('放棄', () => git.discard(dir, { paths: chance(0.7) ? some(changed) : undefined, trash })),
+      ...often(() => act('放棄', () => git.discard(dir, { paths: chance(messy ? 0.9 : 0.7) ? some(changed) : undefined, trash }))),
       () => branches.length < 5 && act('建立分支', () => git.createBranch(dir, { name: `分支${i}`, sha: chance(0.4) ? pick(shas) : undefined, loose })),
       () => shas.length && act('轉移', () => git.travel(dir, { sha: pick(shas), loose })),
       () => shas.length && act('恢復', () => git.restoreVersion(dir, { sha: pick(shas), identity, loose })),
-      () => chance(0.4) && act('取消提交', () => git.undoCommit(dir, { loose })),
+      ...(messy ? [1, 2] : [1]).map(() => () => chance(messy ? 1 : 0.4) && act('取消提交', () => git.undoCommit(dir, { loose }))),
       () => other.length && merge(pick(branches), pick(branches)), () => other.length && merge(pick(other), s.branch ?? pick(branches)),
       () => branches.length > 3 && act('刪除分支', () => git.deleteBranch(dir, { name: pick(other), force: true }))];
     const stash = () => act('收起', () => full.stashSave(dir, { message: chance(0.5) ? `收起${i}` : '', untracked: chance(0.7), identity }));
@@ -158,7 +162,7 @@ async function round(seed, steps, stats, bugs) {
       return full.editHistory(dir, { sha: plan.commits.at(-1).sha, steps: steps2, identity });
     };
     const more = [stash, stash, unstash, unstash, rebase, rebase,
-      () => act('加入', () => full.stage(dir, { paths: some(changed) })), () => act('移出', () => full.unstage(dir, { paths: some(changed) })),
+      ...often(() => act('加入', () => full.stage(dir, { paths: some(changed) }))), () => act('移出', () => full.unstage(dir, { paths: some(changed) })),
       () => act('提交', () => full.commitStaged(dir, { message: `提交${i}`, amend: chance(0.3), identity })),
       () => act('放棄未暫存', () => full.discardFiles(dir, { paths: some(changed), trash })),
       () => act('套用', () => full.cherryPick(dir, { sha: pick(shas), identity })), () => act('抵銷', () => full.revert(dir, { sha: pick(shas), identity })),
