@@ -54,6 +54,22 @@ describe('整理提交：併入前一個', { concurrency: true }, () => {
       assert.equal(r.conflict, false); assert.deepEqual(await history(p), [...kept, '甲：a', '丙：d', '乙：a']); assert.equal(await sha(p, '甲'), first); await p.done();
     });
   }
+  it('從第一個提交開始整理時，電腦沒有設定 Git 的名字也能完成，而且原本的作者不變', async () => {
+    const other = { name: '小華', email: 'h@example.invalid' };
+    const who = async (p) => (await git.run(p.dir, ['log', '--reverse', '--format=%s %an <%ae>'])).stdout.trim().split('\n');
+    const [mine, hers] = [identity, other].map((x) => `${x.name} <${x.email}>`);
+    for (const [change, expected] of [
+      [([a, b, c]) => [{ ...a, message: '新說明' }, b, c], [`新說明 ${hers}`, `乙 ${mine}`, `丙 ${hers}`]],
+      [([a, b, c]) => [a, { ...b, action: 'squash' }, c], [`甲 ${hers}`, `丙 ${hers}`]],
+      [([a, b, c]) => [a, { ...b, action: 'drop' }, c], [`甲 ${hers}`, `丙 ${hers}`]],
+      [([a, b, c]) => [b, a, c], [`乙 ${mine}`, `甲 ${hers}`, `丙 ${hers}`]],
+    ]) {
+      const p = await project(); await git.initRepo(p.dir); const steps = [];
+      for (const [message, by] of [['甲', other], ['乙', identity], ['丙', other]]) { await p.write(message, message); steps.push({ sha: (await git.commit(p.dir, { message, identity: by })).sha, action: 'pick' }); }
+      const r = await full.editHistory(p.dir, { sha: steps[0].sha, identity, steps: change(steps) });
+      assert.equal(r.conflict, false); assert.deepEqual(await who(p), expected); assert.equal((await git.getState(p.dir)).op, null); await p.done();
+    }
+  });
   it('從第一個提交開始整理時，不會讓所有提交都消失', async () => {
     for (const how of ['skipOp', 'continueOp']) {
       const p = await make([['甲', { a: '1' }], ['乙', { a: '2' }]]);

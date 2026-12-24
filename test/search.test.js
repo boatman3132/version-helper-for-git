@@ -83,7 +83,7 @@ describe('搜尋歷史紀錄', { concurrency: 4 }, () => {
   });
   it('其他分支、只有標籤的版本也找得到；合併時只算另外改過的；只改檔名的不算改內容', async () => {
     const p = await project(); await git.initRepo(p.dir); await p.write('a.txt', '一\n二\n三\n'); await p.save('起點'); await git.createBranch(p.dir, { name: '草稿' }); await p.write('a.txt', '一\n二\n草稿寫的\n'); await p.save('草稿改'); await git.switchBranch(p.dir, { name: 'main' }); await p.write('a.txt', '主要寫的\n二\n三\n'); await p.save('主要改');
-    await git.run(p.dir, ['merge', '-q', '--no-commit', '草稿'], { ok: [0, 1] }); await p.write('a.txt', '主要寫的\n合併時加的\n草稿寫的\n'); await saveAt(p.dir, '合在一起', new Date()); const find = searcher(p.dir);
+    await git.run(p.dir, ['-c', 'user.name=測試者', '-c', 'user.email=t@example.invalid', 'merge', '-q', '--no-commit', '草稿'], { ok: [0, 1] }); await p.write('a.txt', '主要寫的\n合併時加的\n草稿寫的\n'); await saveAt(p.dir, '合在一起', new Date()); const find = searcher(p.dir);
     assert.deepEqual(both(await find('草稿寫的')), [[], ['草稿改']]); assert.deepEqual(both(await find('主要寫的')), [[], ['主要改']]); assert.deepEqual((await find('合併時')).inside.map(why), [['a.txt+【合併時】加的']]); assert.deepEqual(titles((await find('二')).inside).sort(), ['合在一起', '起點']);
     await git.run(p.dir, ['mv', 'a.txt', 'b.txt']); await saveAt(p.dir, '換名字', new Date()); assert.deepEqual(both(await find('草稿寫的')), [[], ['草稿改']]); assert.deepEqual(both(await find('b.txt')), [['換名字'], []]);
     await git.createBranch(p.dir, { name: '會刪掉' }); await p.write('c.txt', '特別的內容'); const c = await p.save('只剩標籤'); await git.addTag(p.dir, { name: '留著', sha: c.sha, identity }); await git.switchBranch(p.dir, { name: 'main' }); await git.deleteBranch(p.dir, { name: '會刪掉' });
