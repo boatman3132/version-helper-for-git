@@ -9,9 +9,9 @@
 - 會動到使用者檔案的操作，先確認沒有未儲存的修改；放棄的內容移到垃圾桶／資源回收筒。
 - **兩種模式**：由使用者在設定中選擇，預設是「簡單模式」。簡單模式維持精簡；進階功能（包含暫時收起 Stash）只放在「完整 Git 模式」。修改共用的功能時，兩種模式都要測試。
 - **畫面不要雜亂**：輸入框裡不放提示文字（`placeholder`），也不寫「例如…」。簡單模式的歷史紀錄，點了某個版本只顯示「轉移到這個版本」；真的轉移過去之後，才出現恢復、建立分支和加標籤。
-- **語言**：給使用者看的文字（包括錯誤訊息和選單）都寫繁體中文，前面加上 `T`，並在 `src/lang/` 的每個檔案都加上翻譯，寫法在 `src/core/lang.js` 開頭。`test/lang.test.js` 會抓出漏掉的。要新增一種語言時，`Lang.NAMES`、`package.json` 的 `electronLanguages` 和 `installerLanguages`、`build/installer.nsh` 都要加。
+- **語言**：給使用者看的文字（包括錯誤訊息和選單）都寫繁體中文，前面加上 `T`，並在 `src/lang/` 的每個檔案都加上翻譯，寫法在 `src/core/lang.js` 開頭。`test/lang.test.js` 會抓出漏掉的。要新增一種語言時，`Lang.NAMES`、`package.json` 的 `electronLanguages` 和 `installerLanguages`、`build/installer.nsh`，以及下面說明書的翻譯都要加。
 - **名稱**：Git 是註冊商標，其他軟體只能用「某某 for Git」的寫法，所以名稱固定是「版本小幫手 for Git」，檔名用 `VersionHelper`。0.2.0 以前叫「Git簡易版」；內部代號 `git-simple`（appId、登錄機碼、`.git` 裡的檔名）不要改，否則已經安裝的人無法直接更新。
-- **說明書**：`docs/guide.md` 是給使用者看的說明書。畫面上的文字或操作步驟有改時，要一起修改，再執行 `npm run docs` 更新畫面和 PDF。
+- **說明書**：`docs/guide.md` 和 `README.md` 是給使用者看的，其他 13 種語言的翻譯在 `docs/<語言>/`，畫面裡示範用的檔名和說明在 `scripts/docs/<語言>.json`。畫面上的文字或操作步驟有改時，14 種語言都要一起修改，再執行 `npm run docs` 更新畫面和 PDF。`test/guide.test.js` 會核對按鈕名稱、圖片、章節和連結，但是看不出哪一段的內容沒有跟著改。
 - **這個專案是公開的**：不要放進私人資料；提交時用這個 repo 設定好的作者（GitHub noreply 信箱）。
 
 ## 程式的位置
@@ -31,12 +31,12 @@
 - `npm run test:ui -- 各種語言`：主要的畫面每種語言都看一遍，檢查漏掉的翻譯和被切掉的字。前面加上 `LANGS=de,ru` 只看其中幾種；`SHOTS=資料夾` 會存成圖片（其他視窗測試也可以用）
 - 前面加上 `LIKE_WINDOWS=1`（三種測試都可以）：改用 Windows 內建 Git 的預設值，主要是文字檔會自動換成 CRLF。`npm run build` 會自動多跑一次核心測試
 - `npm run test:random`：隨機亂按，檢查使用者寫過的內容不會消失（約 1 分鐘）。改到會動檔案的程式時一定要跑
-- `npm run docs`：照著說明書操作真正的 App，步驟不符會直接失敗；通過後更新 `docs/` 裡的畫面和 PDF（約 10 秒，會跳出視窗）
+- `npm run docs`：用每一種語言照著說明書操作真正的 App，步驟不符會直接失敗；通過後更新 `docs/` 裡的畫面和 PDF（一種語言約 10 秒，會跳出視窗）。後面加上語言時只做那幾種，例如 `npm run docs -- zh-TW ja`
 - `npm run test:update`：把打包好的 Mac App 改成很舊的版本，讓它更新成 `dist/` 裡的版本（約 20 秒）；後面加上 `-- github`，改從真正的 GitHub 更新
 - `開啟測試版.command`：Mac 上免安裝測試，修改後自動更新。「測試」選單的「模擬有新版本」可以看更新時的畫面
 
 ## 發布新版本（使用者要求時才做）
-1. 修改 `package.json`、`package-lock.json` 的版本，以及 README 的下載連結（打包時會核對）。附帶的 Git、Electron 等版本有變時，同時更新 `THIRD-PARTY-NOTICES.md`。再執行 `npm run docs`，PDF 上才會是新的版本。
+1. 修改 `package.json`、`package-lock.json` 的版本，以及 14 種語言的 README 裡的下載連結（打包時會核對）。附帶的 Git、Electron 等版本有變時，同時更新 `THIRD-PARTY-NOTICES.md`。再執行 `npm run docs`，PDF 上才會是新的版本。
 2. `npm run build`，再用 `APP=…` 對打包好的 Mac App 跑一次 `npm run test:ui`。
 3. 推送程式碼後分三步發布：`gh release create v<版本> --draft` 建立草稿 → `gh release upload` 上傳三個檔案（Mac 的 `.dmg`、Mac 自動更新用的 `-mac-update.zip`、Windows 的 `.exe`）→ 三個都完成後，才用 `gh release edit v<版本> --draft=false` 公開。不要一次做完：最後一步逾時的話，gh 會把整個草稿刪掉。
    - 自動更新靠固定的格式：標籤是 `v<版本>`，檔名不能改，三個檔案缺一不可。公開之後，使用者的 App 就會開始更新，所以確定沒有問題才能公開。公開後才發現問題的話，發布更高的版本來修正；換掉同一版的檔案沒有用，已經更新過的 App 不會再下載。

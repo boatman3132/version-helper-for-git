@@ -1,5 +1,7 @@
 # 版本小幫手 for Git
 
+**繁體中文** · [简体中文](docs/zh-CN/README.md) · [English](docs/en/README.md) · [日本語](docs/ja/README.md) · [한국어](docs/ko/README.md) · [Deutsch](docs/de/README.md) · [Español](docs/es/README.md) · [Français](docs/fr/README.md) · [Italiano](docs/it/README.md) · [Português (Brasil)](docs/pt-BR/README.md) · [Русский](docs/ru/README.md) · [Tiếng Việt](docs/vi/README.md) · [ไทย](docs/th/README.md) · [Bahasa Indonesia](docs/id/README.md) <!-- languages -->
+
 幫你的資料夾保留每一個版本，隨時可以回到過去。給完全不懂程式的人使用，全部用滑鼠操作，不需要輸入任何指令。
 
 不用再存「最終版」、「最終版 2」、「真的最終版」。改壞了可以回到之前的樣子，想試試不同的做法，也不怕弄亂原本的檔案。
@@ -133,7 +135,7 @@
 - `npm test`：核心功能測試
 - `npm run test:ui`：以滑鼠操作真正的視窗測試（設定 `APP` 可改測打包後的執行檔）
 - `npm run test:random`：隨機修改檔案和按各種功能，檢查內容不會消失、動作不會卡住
-- `npm run docs`：照著說明書操作真正的視窗，重新拍下 README 和說明書的畫面，並產生 PDF（需要 Mac）
+- `npm run docs`：用 14 種語言照著說明書操作真正的視窗，重新拍下 README 和說明書的畫面，並產生 PDF。後面加上語言代碼可以只做其中幾種，例如 `npm run docs -- en ja`
 - 前面三種測試加上 `LIKE_WINDOWS=1`，會改用 Windows 內建 Git 的預設值
 - `npm run test:update`：用打包好的 Mac App 真的自動更新一次（要先打包）
 - `npm run build`：測試後同時打包 Mac 與 Windows 到 `dist/`，核對兩邊的程式一致，再執行一次自動更新（需要在 Apple 晶片的 Mac 上執行）

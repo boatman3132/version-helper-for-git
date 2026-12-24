@@ -10,7 +10,7 @@ const { updateFile, prepareUpdate } = require('../src/core/platform');
 const root = path.join(__dirname, '..');
 const dist = path.join(root, 'dist');
 const { version, build } = require('../package.json');
-const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+const readmes = ['README.md', ...fs.readdirSync(path.join(root, 'docs')).map((x) => `docs/${x}/README.md`).filter((f) => fs.existsSync(path.join(root, f)))].map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')]);
 const hash = (b) => createHash('sha256').update(b).digest('hex');
 const walk = (d, base = d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name), base) : [path.relative(base, path.join(d, e.name)).split(path.sep).join('/')])).sort();
 
@@ -32,7 +32,7 @@ for (const t of targets) {
   assert.deepEqual(walk(path.join(res, 'git')), walk(path.join(root, t.git)), `${t.name} 內建的 Git 不完整`);
   assert.ok(fs.existsSync(path.join(res, 'git', t.gcm)), `${t.name} 缺少登入元件`);
   assert.deepEqual(walk(path.join(res, 'licenses')), ['LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', ...walk(path.join(root, 'build/licenses'))].sort(), `${t.name} 缺少授權文件`);
-  assert.ok(readme.includes(`/releases/download/v${version}/${t.file}`), `README 的 ${t.name} 下載連結不是 ${version}`);
+  for (const [f, text] of readmes) assert.ok(text.includes(`/releases/download/v${version}/${t.file}`), `${f} 的 ${t.name} 下載連結不是 ${version}`);
   const out = path.join(dist, t.file);
   assert.ok(fs.statSync(out).mtimeMs >= fs.statSync(pack).mtimeMs, `${t.name} 安裝檔不是最新的`);
   console.log(`✔ ${t.name}：版本 ${version}，${inside.length} 個程式檔案一致，Git 與授權文件完整，安裝檔 ${(fs.statSync(out).size / 1e6).toFixed(0)} MB`);
