@@ -1,0 +1,127 @@
+{
+  "name": "version-helper-for-git",
+  "productName": "版本小幫手 for Git",
+  "version": "0.3.0",
+  "description": "給完全不懂程式的人使用的版本管理工具，全部用滑鼠操作",
+  "author": "boatman3132",
+  "license": "MIT",
+  "homepage": "https://github.com/boatman3132/version-helper-for-git",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/boatman3132/version-helper-for-git.git"
+  },
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "test:ui": "node test/ui.e2e.js",
+    "test:random": "node test/random.js",
+    "build:mac": "electron-builder --mac --arm64",
+    "dev": "GIT_SIMPLE_DEV=1 electron .",
+    "build:win": "node scripts/fetch-git.js win32-x64 && electron-builder --win --x64",
+    "build": "node scripts/build-all.js",
+    "verify": "node scripts/verify.js"
+  },
+  "dependencies": {
+    "dugite": "^3.3.4"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "build": {
+    "appId": "tw.git-simple.app",
+    "productName": "版本小幫手 for Git",
+    "publish": null,
+    "npmRebuild": false,
+    "electronLanguages": [
+      "zh_TW",
+      "en"
+    ],
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!node_modules/dugite/git/**"
+    ],
+    "extraResources": [
+      {
+        "from": "build/licenses",
+        "to": "licenses"
+      },
+      {
+        "from": "LICENSE",
+        "to": "licenses/LICENSE.txt"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.md",
+        "to": "licenses/THIRD-PARTY-NOTICES.txt"
+      }
+    ],
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "VersionHelper-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Folder",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.folder"
+            ]
+          }
+        ]
+      },
+      "extraResources": [
+        {
+          "from": "node_modules/dugite/git",
+          "to": "git"
+        }
+      ]
+    },
+    "dmg": {
+      "title": "版本小幫手 for Git"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "executableName": "VersionHelper",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "VersionHelper-${version}-win-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "vendor/git-win32-x64",
+          "to": "git"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "include": "build/installer.nsh",
+      "unicode": true,
+      "installerLanguages": [
+        "zh_TW"
+      ],
+      "language": "1028",
+      "shortcutName": "版本小幫手 for Git",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

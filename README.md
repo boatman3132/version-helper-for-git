@@ -1,0 +1,126 @@
+# 版本小幫手 for Git
+
+幫你的資料夾保留每一個版本，隨時可以回到過去。給完全不懂程式的人使用，全部用滑鼠操作，不需要輸入任何指令。
+
+不用再存「最終版」、「最終版 2」、「真的最終版」。改壞了可以回到之前的樣子，想試試不同的做法，也不怕弄亂原本的檔案。
+
+![歷史紀錄：每一次儲存的版本都列在這裡，可以隨時回去看](docs/history.png)
+
+## 下載
+
+| 你的電腦 | 安裝檔 |
+| --- | --- |
+| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.3.0/VersionHelper-0.3.0-mac-arm64.dmg)**（183 MB） |
+| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.3.0/VersionHelper-0.3.0-win-x64.exe)**（150 MB） |
+
+免費使用，也不需要另外安裝 Git。目前不支援 Intel 晶片的 Mac。
+
+> **這是測試版。** 第一次使用時，請先用練習用的資料夾試試看。Windows 版目前只檢查過安裝檔的內容，還沒有在實際的 Windows 電腦上完整測試，遇到問題歡迎[告訴我們](https://github.com/boatman3132/version-helper-for-git/issues)。
+
+### 在 Mac 上安裝
+
+1. 打開下載的檔案，把「版本小幫手 for Git」拖到「應用程式」。
+2. 第一次打開時，Mac 會顯示「未打開」，並說無法驗證這個 App。請按「完成」，**不要按「丟到垃圾桶」**。
+3. 到「系統設定 → 隱私權與安全性」，往下捲到「安全性」，按「強制打開」。再問一次時，同樣按「強制打開」，並輸入這台 Mac 的密碼。
+
+只有第一次需要這樣做。
+
+### 在 Windows 上安裝
+
+1. 雙擊下載的檔案，就會自動安裝並開啟。如果瀏覽器提醒這個檔案不常見，請選擇保留。
+2. 如果出現藍色的保護畫面，按「其他資訊」，再按「仍要執行」。
+3. 之後也可以在任何資料夾按右鍵，選「用 版本小幫手 開啟」（Windows 11 在「顯示更多選項」裡）。
+
+有些 Windows 11 電腦開著「智慧型應用程式控制」，會直接擋下沒有簽章的軟體，也沒有「仍要執行」可以按。這種電腦目前無法安裝。
+
+### 為什麼會出現安全提醒？
+
+軟體要付費取得 Apple 和 Windows 的開發者簽章，才不會出現提醒，這個免費的測試版還沒有簽章。請只從這個頁面下載。全部的程式碼都公開在這裡，不放心的話，可以請懂程式的朋友幫忙看。
+
+### 更新
+
+下載新的安裝檔再安裝一次，就會取代舊版。設定和專案都會保留。
+
+## 開始使用
+
+1. 選擇或拖入一個資料夾，按「開始管理」。
+2. 改完檔案後，在「儲存版本」寫下這次改了什麼，按「儲存這個版本」。
+3. 想回到過去時，到「歷史紀錄」選一個版本。「轉移」是先去看看當時的樣子，「恢復」是確定要用回當時的內容。
+
+![儲存版本：左邊是改過的檔案，右邊是改了哪些內容](docs/save.png)
+
+你的檔案都留在自己的電腦裡，App 不會蒐集任何資料。只有你自己設定「雲端備份」時，內容才會上傳到你指定的地方。
+
+## 兩種模式
+
+按左下角的「設定」就能切換（快速鍵：Mac 是 Command + 逗號，Windows 是 Ctrl + 逗號）。兩種模式用的是同一份紀錄，隨時可以換，不會影響檔案。
+
+- **簡單模式**（預設）：只有最常用的功能，不需要懂 Git。
+- **完整 Git 模式**：包含簡單模式的全部功能，再加上暫存區、暫時收起、重排等進階功能，一樣全部用滑鼠操作。
+
+![設定：選擇簡單模式或完整 Git 模式](docs/modes.png)
+
+<details>
+<summary>功能對照表（附 Git 原詞）</summary>
+
+兩種模式都有：
+
+| 畫面上的說法 | Git 原詞 |
+| --- | --- |
+| 開始管理 | init（主分支為 main） |
+| 儲存這個版本（可勾選檔案） | add + commit |
+| 放棄修改（內容先移到垃圾桶） | restore |
+| 取消上一次提交 | reset --soft |
+| 轉移到這個版本 | checkout |
+| 恢復成這個版本（記成新版本，不刪歷史） | restore + commit |
+| 建立、切換、改名、刪除分支 | branch / switch |
+| 合併分支、逐段選擇要保留哪一份 | merge |
+| 歷史時間軸與路線圖 | log --graph |
+| 另存舊版檔案 | show |
+| 加標籤 | tag |
+| 忽略檔案 | .gitignore |
+| 雲端備份、同步、下載專案 | remote / fetch / merge / push / clone |
+
+只有完整 Git 模式才有：
+
+| 畫面上的說法 | Git 原詞 |
+| --- | --- |
+| 加入、移出暫存區（整個檔案或其中一段） | stage / unstage / hunk |
+| 併入上一個提交 | commit --amend |
+| 暫時收起修改、放回來 | stash |
+| 選擇合併的方式（包含壓成一個提交） | merge --no-ff / --ff / --squash |
+| 重排分支 | rebase |
+| 整理提交：改說明、換順序、併入前一個、移除 | rebase -i |
+| 套用到目前的分支 | cherry-pick |
+| 抵銷這個提交 | revert |
+| 退回到這裡（三種方式） | reset --soft / --mixed / --hard |
+| 抓取、拉取、推送、強制推送 | fetch / pull / push / push --force-with-lease |
+| 多個遠端、推送標籤、刪除遠端分支 | remote / push --tags / push --delete |
+| 操作紀錄（可以找回離開分支的提交） | reflog |
+| 逐行看是誰改的、單一檔案的歷史 | blame / log |
+
+沒有包含：子模組（submodule）、多個工作資料夾（worktree）、二分搜尋（bisect）、逐行暫存、指令輸入視窗。
+
+</details>
+
+## 遇到問題或有建議
+
+請到[問題回報](https://github.com/boatman3132/version-helper-for-git/issues)按「New issue」，寫下你做了什麼、看到什麼訊息（需要有 GitHub 帳號）。截圖前，請先確認畫面上沒有私人的內容。
+
+## 授權
+
+程式碼採用 [MIT 授權](LICENSE)，任何人都可以使用、修改和再發布。安裝檔裡附帶的 Git 等軟體有各自的授權，請看[第三方軟體授權](THIRD-PARTY-NOTICES.md)。
+
+這不是 Git 官方軟體，和 Git 專案沒有關係。Git and the Git logo are either registered trademarks or trademarks of Software Freedom Conservancy, Inc., corporate home of the Git Project, in the United States and/or other countries.
+
+## 給開發者
+
+- `npm install`、`npm start`：開發模式
+- `npm test`：核心功能測試
+- `npm run test:ui`：以滑鼠操作真正的視窗測試（設定 `APP` 可改測打包後的執行檔）
+- `npm run test:random`：隨機修改檔案和按各種功能，檢查內容不會消失、動作不會卡住
+- 以上三種測試前面加上 `LIKE_WINDOWS=1`，會改用 Windows 內建 Git 的預設值
+- `npm run build`：測試後同時打包 Mac 與 Windows 到 `dist/`，並核對兩邊的程式一致（需要在 Apple 晶片的 Mac 上執行）
+- Mac 上可以雙擊 `開啟測試版.command` 邊改邊測試，程式一有修改，App 就會自動更新並回到原本的資料夾。打開的資料夾是真的，請用練習用的資料夾
+
+`src/core` 是 Git 操作，`src/main` 是視窗與系統功能，`src/renderer` 是畫面。`core` 和 `renderer` 裡的 `full.js` 是完整 Git 模式多出來的部分。Mac 與 Windows 共用全部程式。
