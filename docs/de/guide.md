@@ -115,6 +115,8 @@ Auch in PDF-Dateien sind die geänderten Wörter markiert, dazu steht die Seiten
 
 Verglichen werden Text und Zahlen. Wenn du nur Schrift, Farbe oder Layout geändert hast, steht dort **„Der Text ist unverändert“**.
 
+Fügst du weit vorn in einer Word- oder PDF-Datei eine Seite ein, verschieben sich alle Seitenzahlen im Inhaltsverzeichnis. Kommt eine Quelle dazu, wird aus einer späteren [3] eine [4]. Diese Nummern hast du nicht selbst geändert, deshalb werden sie nicht einzeln markiert. Ganz oben steht nur eine Zeile, zum Beispiel **„Im Inhaltsverzeichnis haben sich 5 Seitenzahlen verschoben.“**
+
 Bei manchen Dateien lassen sich die Änderungen noch nicht anzeigen. Gespeichert werden sie trotzdem vollständig: alte .doc- und .xls-Dateien, Dateien mit Passwort und PDF-Dateien aus Scans oder Fotos (jede Seite ist ein einziges Bild ohne Text).
 
 **Wann solltest du eine Version speichern?** Wenn ein Abschnitt fertig ist, vor einer größeren Änderung, bevor du etwas weitergibst und am Ende des Tages. Lieber einmal zu oft als zu selten.

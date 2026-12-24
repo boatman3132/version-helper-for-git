@@ -115,6 +115,8 @@ Anche nei PDF sono evidenziate le parole modificate, con il numero della pagina:
 
 Vengono confrontati solo il testo e i numeri. Se hai cambiato solo il carattere, i colori o l’impaginazione, vedrai **“Il testo non è cambiato”**.
 
+Se aggiungi una pagina all’inizio di un file Word o PDF, tutti i numeri di pagina del sommario si spostano. Se aggiungi un riferimento, un [3] più avanti diventa [4]. Questi numeri non li hai cambiati tu, quindi non vengono evidenziati uno per uno: in alto compare solo una riga, come **“Sono cambiati di conseguenza 5 numeri di pagina nel sommario.”**
+
 Per alcuni file non è ancora possibile vedere che cosa è cambiato, ma vengono comunque salvati per intero: i vecchi .doc e .xls, i file con password e i PDF ricavati da scansioni o foto (ogni pagina è un’unica immagine, senza testo).
 
 **Quando conviene salvare una versione?** Quando finisci una parte, prima di una modifica importante, prima di consegnare il lavoro a qualcuno e a fine giornata. Salvare spesso non crea problemi.

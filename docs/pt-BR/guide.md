@@ -115,6 +115,8 @@ Nos PDFs, as palavras alteradas também ficam destacadas, com o número da pági
 
 Só o texto e os números são comparados. Se você mudou apenas a fonte, as cores ou o layout, verá **“O texto não mudou”**.
 
+Se você adicionar uma página no começo de um arquivo do Word ou de um PDF, todos os números de página do sumário mudam. Se adicionar uma referência, um [3] mais adiante vira [4]. Não foi você quem mudou esses números, então eles não são destacados um por um: aparece só uma linha no topo, como **“5 números de página do sumário mudaram em consequência.”**
+
 Em alguns arquivos ainda não dá para ver o que mudou, mas eles também são salvos por completo: os antigos .doc e .xls, arquivos com senha e PDFs feitos com scanner ou fotos (cada página é uma única imagem, sem texto).
 
 **Quando vale a pena salvar uma versão?** Ao terminar uma parte, antes de uma mudança grande, antes de entregar o trabalho a alguém e no fim do dia. Salvar mais vezes não faz mal nenhum.

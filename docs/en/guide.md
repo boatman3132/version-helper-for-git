@@ -115,6 +115,8 @@ In PDF files, the changed words are marked too, together with the page number:
 
 Only text and numbers are compared. If you changed just the font, color or layout, you’ll see **“The text hasn’t changed”**.
 
+If you add a page near the start of a Word file or PDF, every page number in the table of contents shifts. If you add a reference, a later [3] becomes [4]. You didn’t change these numbers yourself, so they aren’t marked one by one. You’ll just see one line at the top, such as **“5 page numbers in the table of contents shifted.”**
+
 For some files you can’t see what changed yet, but they are still saved completely: old .doc and .xls files, files with a password, and PDFs made from scans or photos (each page is one big picture with no text in it).
 
 **When should you save a version?** When you finish a section, before a big change, before you hand your work to someone, and at the end of the day. Saving more often does no harm.

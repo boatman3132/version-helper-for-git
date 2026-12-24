@@ -296,6 +296,8 @@
  "原本有 {0} 頁，現在有 {1} 頁。": "Trước đây có {0} trang, bây giờ có {1} trang.",
  "第 {0} 頁讀不到文字，可能是圖片。這一頁如果有修改，這裡看不出來。": "Không đọc được chữ ở trang {0}, có thể đó là ảnh. Nếu trang này có thay đổi thì ở đây không thấy được.",
  "第 {0} 頁讀不到文字，可能是圖片。這幾頁如果有修改，這裡看不出來。": "Không đọc được chữ ở các trang {0}, có thể đó là ảnh. Nếu các trang này có thay đổi thì ở đây không thấy được.",
+ "目錄有 {0} 個頁碼跟著改變。": "{0} số trang trong mục lục đã thay đổi theo.",
+ "參考資料的編號跟著改變，影響 {0} 段文字。": "Số thứ tự tài liệu tham khảo đã thay đổi theo, ảnh hưởng đến {0} đoạn.",
  "可能只改了圖片、格式或排版，或只是重新輸出。": "Có thể chỉ hình ảnh, định dạng hoặc bố cục thay đổi, hoặc PDF chỉ được xuất lại.",
  "內容很長，只顯示前面的部分。": "Nội dung dài nên chỉ hiện phần đầu.",
  "這是一個空白檔案": "Đây là tệp trống",

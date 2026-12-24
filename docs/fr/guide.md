@@ -115,6 +115,8 @@ Dans les PDF, les mots modifiés sont surlignés eux aussi, avec le numéro de l
 
 Seuls le texte et les nombres sont comparés. Si vous n’avez changé que la police, les couleurs ou la mise en page, vous verrez **« Le texte n’a pas changé »**.
 
+Si vous ajoutez une page au début d’un fichier Word ou PDF, tous les numéros de page de la table des matières se décalent. Si vous ajoutez une référence, un [3] placé plus loin devient [4]. Ce n’est pas vous qui avez changé ces numéros : ils ne sont donc pas signalés un par un. Une seule ligne l’indique tout en haut, par exemple **« 5 numéros de page de la table des matières ont été décalés. »**
+
 Pour certains fichiers, on ne peut pas encore voir ce qui a changé, mais ils sont tout de même enregistrés en entier : les anciens fichiers .doc et .xls, les fichiers protégés par un mot de passe et les PDF issus d’un scan ou de photos (chaque page est une seule image, sans texte).
 
 **Quand enregistrer une version ?** Quand une partie est terminée, avant un gros changement, avant de remettre votre travail à quelqu’un et à la fin de la journée. Enregistrer trop souvent ne pose aucun problème.

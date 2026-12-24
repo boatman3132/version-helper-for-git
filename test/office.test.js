@@ -37,6 +37,17 @@ describe('Word 改了哪裡', () => {
     const d = word([['內容'], { header: ['第一學期'], footer: page('2'), footnotes: ['來源：甲'], comments: ['請確認'] }], [['內容'], { header: ['第二學期'], footer: page('7'), footnotes: ['來源：甲'], comments: ['請確認', '已經確認過了'] }]);
     assert.deepEqual(lines(d), ['#頁首和頁尾', '-第【一】學期', '+第【二】學期', ' ［頁碼］ 頁', '#註解', ' 請確認', '+已經確認過了']);
   });
+  it('目錄的頁碼跟著變，只說有幾個', () => {
+    const code = (type, instr) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>${instr ? `<w:r><w:instrText xml:space="preserve"> ${instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>` : ''}`;
+    const entry = (name, no) => [run(name), '<w:r><w:tab/></w:r>', code('begin', `PAGEREF _Toc${name.length} \\h`), run(no), code('end')];
+    const doc = (list) => [...list.map(([name, no], i) => p(i ? '' : code('begin', 'TOC \\o "1-3" \\h'), ...entry(name, no), i === list.length - 1 ? code('end') : '')), p(run('內文'), ...entry('見', '3'))];
+    const d = word(doc([['活動目的', '1'], ['費用', '2']]), doc([['活動目的', '2'], ['費用', '13']]));
+    assert.deepEqual([d.lines, d.follow], [[], { pages: 2, refs: 0 }]);
+    const more = word(doc([['活動目的', '1'], ['每人的費用', '2']]), doc([['活動目的', '2'], ['每人的費用和保險', '3']]));
+    assert.deepEqual([lines(more).filter((l) => l[0] !== ' '), more.follow.pages], [['-每人的費用【\t2】', '+每人的費用【和保險\t3】'], 1]);
+    // 目錄以外的頁碼是內文的一部分
+    assert.equal(word([p(...entry('見', '3'))], [p(...entry('見', '4'))]).lines.length > 0, true);
+  });
   it('追蹤修訂只看最後的樣子；文字方塊不會重複；換行、定位點、核取方塊', () => {
     const tracked = p(run('早上'), `<w:del w:id="1"><w:r><w:delText>七點</w:delText></w:r></w:del><w:ins w:id="2">${run('六點半')}</w:ins>`, run('集合'));
     const box = p(`<w:r><mc:AlternateContent><mc:Choice><w:drawing><w:txbxContent>${p(run('方塊裡的字'))}</w:txbxContent></w:drawing></mc:Choice><mc:Fallback><w:pict><w:txbxContent>${p(run('方塊裡的字'))}</w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r>`, run('方塊旁邊'));

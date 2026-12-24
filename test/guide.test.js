@@ -45,8 +45,8 @@ test('說明書的翻譯：寫到的按鈕和文字，和 App 在那種語言裡
     const names = (zh) => {
       const [, act, rest] = /^(完成|取消)合併(.*)$/.exec(zh) ?? [];
       if (act) return [Lang.T([act, rest], words['合併#動作的名稱'])];
-      const [, n] = /^儲存選取的 (\d+) 個檔案$/.exec(zh) ?? [];
-      if (n) return [Lang.T(['儲存選取的 ', ' 個檔案'], +n)];
+      const [, before, n, after] = /^(\D*)(\d+)(\D*)$/.exec(zh) ?? [];
+      if (n) return [Lang.T([before, after], +n)]; // 有數字的，App 是把數字填進去的
       return Object.entries(words).filter(([k]) => k.replace(/(?:（.*|#.*)$/, '') === zh).map(([, v]) => v.replace(/\s*[（(].*$/, ''));
     };
     for (const zh of source) assert.ok(names(zh).some((x) => found.has(x)), `${code} 的說明書沒有寫到「${zh}」（${names(zh).join('、')}）`);

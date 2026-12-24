@@ -115,6 +115,8 @@ Trong PDF, những chữ đã thay đổi cũng được đánh dấu, kèm theo
 
 Ứng dụng chỉ so sánh chữ và số. Nếu bạn chỉ đổi phông chữ, màu sắc hoặc bố cục, bạn sẽ thấy **“Phần chữ không thay đổi”**.
 
+Nếu bạn thêm một trang ở phần đầu tệp Word hoặc PDF, mọi số trang trong mục lục đều bị dời. Nếu thêm một tài liệu tham khảo, số [3] phía sau sẽ thành [4]. Những số này không phải do bạn sửa nên không được đánh dấu từng chỗ. Ở trên cùng chỉ có một dòng, chẳng hạn **“5 số trang trong mục lục đã thay đổi theo.”**
+
 Có một số tệp chưa xem được chỗ thay đổi, nhưng vẫn được lưu đầy đủ: tệp .doc và .xls kiểu cũ, tệp có mật khẩu và PDF tạo từ bản quét hoặc ảnh chụp (cả trang là một hình, không có chữ bên trong).
 
 **Khi nào nên lưu phiên bản?** Khi xong một phần, trước khi sửa lớn, trước khi giao cho người khác và khi kết thúc ngày làm việc. Lưu nhiều lần cũng không sao.

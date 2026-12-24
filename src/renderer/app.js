@@ -654,6 +654,11 @@ function pdfNotes({ pages: [was, now], blank }) {
     blank.length > 1 && T`第 ${list} 頁讀不到文字，可能是圖片。這幾頁如果有修改，這裡看不出來。`].filter(Boolean).map((s) => h('p.hint', s));
 }
 
+/** 只是跟著變的號碼不逐段列出來，說有幾個就好（見 follow.js） */
+function followNotes({ pages, refs }) {
+  return [pages > 0 && T`目錄有 ${pages} 個頁碼跟著改變。`, refs > 0 && T`參考資料的編號跟著改變，影響 ${refs} 段文字。`].filter(Boolean).map((s) => h('p.hint', s));
+}
+
 /** tool：在每一段的開頭放一個按鈕（完整 Git 模式用來逐段暫存） */
 function diffView(d, tool) {
   if (d.kind === 'error') return empty(T`無法顯示內容`, d.message);
@@ -672,7 +677,7 @@ function diffView(d, tool) {
     return h('div.diff', legend, d.sheets.map((s) => sheetView(s, d)));
   }
   if (d.kind === 'doc') {
-    const notes = d.pdf ? pdfNotes(d) : [];
+    const notes = [...(d.pdf ? pdfNotes(d) : []), ...followNotes(d.follow)];
     if (!d.lines.length) return d.before && d.after ? empty(T`文字沒有改變`, Lang.say(d.pdf ? T`可能只改了圖片、格式或排版，或只是重新輸出。` : T`可能只改了格式，例如字型、顏色、排版，或只是重新存檔。`, whole), ...notes) : empty(T`這個檔案裡沒有文字`, whole);
     return h('div.diff', legend, notes, d.lines.map((l, i) => l.t === '#' ? h('h3.part', l.text)
       : l.t === '@' ? (l.page || (i > 0 && d.lines[i - 1].t !== '#')) && h('div.gap', l.page ? (d.pdf ? T`第 ${l.page} 頁` : T`大約在第 ${l.page} 頁`) : '⋯')

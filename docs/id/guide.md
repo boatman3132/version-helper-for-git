@@ -115,6 +115,8 @@ Di PDF, kata yang berubah juga diberi tanda, lengkap dengan nomor halamannya:
 
 Yang dibandingkan hanya teks dan angka. Kalau Anda hanya mengubah font, warna, atau tata letak, yang muncul adalah **“Teks tidak berubah”**.
 
+Kalau Anda menambahkan satu halaman di bagian awal file Word atau PDF, semua nomor halaman di daftar isi ikut bergeser. Kalau Anda menambahkan satu referensi, [3] yang ada setelahnya menjadi [4]. Nomor-nomor ini bukan Anda yang mengubah, jadi tidak ditandai satu per satu. Hanya ada satu baris di paling atas, misalnya **“5 nomor halaman di daftar isi ikut berubah.”**
+
 Untuk beberapa file, perubahannya belum bisa dilihat, tetapi isinya tetap disimpan lengkap: file .doc dan .xls lama, file dengan kata sandi, serta PDF dari hasil pindai atau foto (satu halaman berupa satu gambar tanpa teks di dalamnya).
 
 **Kapan sebaiknya menyimpan versi?** Saat satu bagian selesai, sebelum perubahan besar, sebelum diserahkan ke orang lain, dan di akhir hari kerja. Sering menyimpan tidak masalah.

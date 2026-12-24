@@ -296,6 +296,8 @@
  "原本有 {0} 頁，現在有 {1} 頁。": "Antes tenía {0} {0:página|páginas} y ahora tiene {1}.",
  "第 {0} 頁讀不到文字，可能是圖片。這一頁如果有修改，這裡看不出來。": "No se puede leer el texto de la página {0}; puede que sea una imagen. Si ha cambiado, aquí no se verá.",
  "第 {0} 頁讀不到文字，可能是圖片。這幾頁如果有修改，這裡看不出來。": "No se puede leer el texto de las páginas {0}; puede que sean imágenes. Si han cambiado, aquí no se verá.",
+ "目錄有 {0} 個頁碼跟著改變。": "{0:Se ha desplazado|Se han desplazado} {0} {0:número|números} de página del índice.",
+ "參考資料的編號跟著改變，影響 {0} 段文字。": "La numeración de las referencias se ha desplazado y afecta a {0} {0:párrafo|párrafos}.",
  "可能只改了圖片、格式或排版，或只是重新輸出。": "Puede que solo hayan cambiado las imágenes, el formato o el diseño, o que el PDF simplemente se haya exportado de nuevo.",
  "內容很長，只顯示前面的部分。": "El contenido es largo, así que solo se muestra el principio.",
  "這是一個空白檔案": "Este archivo está vacío",

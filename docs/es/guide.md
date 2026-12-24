@@ -115,6 +115,8 @@ En los PDF también se marcan las palabras cambiadas y se indica la página:
 
 Solo se comparan el texto y los números. Si únicamente has cambiado el tipo de letra, los colores o el diseño, verás **“El texto no ha cambiado”**.
 
+Si añades una página al principio de un Word o un PDF, se desplazan todos los números de página del índice. Si añades una referencia, un [3] posterior pasa a ser [4]. Esos números no los has cambiado tú, así que no se marcan uno por uno: solo verás una línea arriba del todo, como **“Se han desplazado 5 números de página del índice.”**
+
 En algunos archivos todavía no se puede ver qué ha cambiado, pero también se guardan completos: los .doc y .xls antiguos, los archivos con contraseña y los PDF hechos con un escáner o con fotos (cada página es una sola imagen, sin texto).
 
 **¿Cuándo conviene guardar una versión?** Al terminar una parte, antes de un cambio grande, antes de entregar el trabajo a alguien y al acabar el día. No pasa nada por guardar de más.
