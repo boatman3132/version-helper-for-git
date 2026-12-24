@@ -1,7 +1,7 @@
 'use strict';
 /**
- * 讀出 Word（.docx）和 Excel（.xlsx）的內容，找出兩份之間哪裡不一樣。
- * 這兩種檔案其實是壓縮檔，裡面用 XML 存放內容，所以不需要安裝 Office，也不需要其他套件。
+ * 讀出 Word（.docx）、Excel（.xlsx）和 PDF 的內容，找出兩份之間哪裡不一樣。
+ * Word 和 Excel 檔其實是壓縮檔，裡面用 XML 存放內容，所以不需要安裝 Office，也不需要其他套件。PDF 的文字由 pdf.js 讀出來。
  *
  * 只讀取，不會改動檔案。比對的是內容（文字、圖片、儲存格），看不出字型、顏色這類格式的變化。
  */
@@ -12,14 +12,14 @@ const Lang = require('./lang');
 
 const { T } = Lang;
 
-const [WORD, EXCEL] = [/^\.(docx|docm|dotx|dotm|doc)$/i, /^\.(xlsx|xlsm|xltx|xltm|xls)$/i];
+const [WORD, EXCEL, PDF] = [/^\.(docx|docm|dotx|dotm|doc)$/i, /^\.(xlsx|xlsm|xltx|xltm|xls)$/i, /^\.pdf$/i];
 const MAX_PART = 200e6; // 解開後的大小上限，特製的檔案才不會把記憶體用光
 const MAX_CELLS = 1e6;
 const MAX_LINES = 2000;
 const MAX_ROWS = 300;
 const TIME_LIMIT = 30000;
 
-/** 讀不出來的原因。why：locked 有密碼、old 舊的格式、large 內容太多、broken 不是正常的 Office 檔案 */
+/** 讀不出來的原因。why：locked 有密碼、old 舊的格式、large 內容太多、broken 其實不是這種檔案；PDF 還有 damaged 損壞、scan 沒有文字 */
 class Unreadable extends Error {
   constructor(why) { super(why); this.why = why; }
 }
@@ -127,8 +127,8 @@ function anchored(a, b) {
     ends[lo] = k;
   });
   const marks = [];
-  for (let k = ends.at(-1); k !== undefined; k = prev[k]) marks.unshift(both[k]);
-  if (!marks.length) return [];
+  for (let k = ends.at(-1); k !== undefined; k = prev[k]) marks.push(both[k]);
+  if (!marks.reverse().length) return [];
   let [i, j] = [0, 0];
   return [...marks, [a.length, b.length]].flatMap(([p, q]) => {
     const part = common(a.slice(i, p), b.slice(j, q)).map(([s, t]) => [s + i, t + j]);
@@ -200,20 +200,92 @@ function align(kept, a, b, fill) {
 }
 const closest = (p, q, like) => pairUp(p.length, q.length, (i, j) => like(p[i], q[j])).map(([i, j]) => [p[i] ?? -1, q[j] ?? -1]);
 
-/** 一段文字裡改過的部分。回傳兩邊各自的 [[文字, 是否改過], …] */
+/** 一段文字裡改過的部分。回傳兩邊各自的 [[文字, 是否改過], …]。loose：不管空格 */
 const PIECE = /\ue000[^\ue002]*\ue002|[\p{Script=Latin}\p{N}]+(?:[.,:'’/-][\p{Script=Latin}\p{N}]+)*|\s|./gsu;
-function markWords(a, b) {
-  const [x, y] = [a, b].map((s) => s.match(PIECE) ?? []);
+const LOOSE = new RegExp(`(?:${PIECE.source})\\s*`, 'gsu'); // 空格跟著前面的字
+/** 不管空格和換行時加的連字號 */
+const bare = (s) => s.replace(/\s+/g, '').replace(/(?<=\p{Script=Latin})-(?=\p{Ll})/gu, '');
+function markWords(a, b, loose) {
+  const [x, y] = [a, b].map((s) => s.match(loose ? LOOSE : PIECE) ?? []);
   const [cx, cy] = [x, y].map((s) => s.map(() => true));
   const runs = [];
-  for (const [i, j] of common(x, y)) { const r = runs.at(-1); if (r && r.i + r.n === i && r.j + r.n === j) r.n++; else runs.push({ i, j, n: 1 }); }
+  const pairs = common(...(loose ? [x, y].map((s) => s.map(bare)) : [x, y]));
+  for (const [i, j] of pairs) { const r = runs.at(-1); if (r && r.i + r.n === i && r.j + r.n === j) r.n++; else runs.push({ i, j, n: 1 }); }
   for (const { i, j, n } of runs) {
     const edge = i + j === 0 || (i + n === x.length && j + n === y.length);
     if (!edge && x.slice(i, i + n).join('').trim().length < 2) continue; // 夾在兩個修改中間、剛好相同的一個字不算，標示才不會斷斷續續
     for (let k = 0; k < n; k++) cx[i + k] = cy[j + k] = false;
   }
-  const join = (words, changed) => words.reduce((out, w, i) => { const last = out.at(-1); if (last?.[1] === changed[i]) last[0] += w; else out.push([w, changed[i]]); return out; }, []);
+  if (loose) { // 同一個字被空格分開，不算修改
+    let [i, j] = [0, 0];
+    for (const [p, q] of [...pairs, [x.length, y.length]]) {
+      if (bare(x.slice(i, p).join('')) === bare(y.slice(j, q).join(''))) { cx.fill(false, i, p); cy.fill(false, j, q); }
+      [i, j] = [p + 1, q + 1];
+    }
+  }
+  const join = (words, changed) => words.reduce((out, w, i) => {
+    const s = loose && !changed[i + 1] ? w.trimEnd() : w; // 最後面的空格不標
+    for (const [text, on] of [[s, changed[i]], [w.slice(s.length), false]]) { const last = out.at(-1); if (last?.[1] === on) last[0] += text; else if (text) out.push([text, on]); }
+    return out;
+  }, []);
   return [join(x, cx), join(y, cy)];
+}
+
+/** 逐段比較。loose：不管空格，頁數也比較準確（PDF 用的） */
+function compareParagraphs(a, b, loose) {
+  const [x, y] = [a, b].map((list) => list.map((p) => (loose ? bare(p.text) : p.text)));
+  // 有多像：相鄰兩個字的組合有多少比例兩邊都有，或開頭和結尾有多少字相同
+  const known = new Map();
+  const pairsOf = (s) => known.get(s) ?? known.set(s, [...s].reduce((out, c, i, all) => (i ? out.set(all[i - 1] + c, (out.get(all[i - 1] + c) ?? 0) + 1) : out), new Map())).get(s);
+  const like = (i, j) => {
+    const [p, q] = [pairsOf(x[i]), pairsOf(y[j])];
+    let same = 0;
+    for (const [g, n] of p) same += Math.min(n, q.get(g) ?? 0);
+    const [s, t] = [x[i], y[j]];
+    const short = Math.min(s.length, t.length);
+    let [head, tail] = [0, 0];
+    while (head < short && s[head] === t[head]) head++;
+    while (tail < short - head && s.at(-1 - tail) === t.at(-1 - tail)) tail++;
+    const score = Math.max((2 * same) / (s.length + t.length - 2 || 1), (head + tail) / Math.max(s.length, t.length));
+    if (loose && head + tail === short && short > 5) return Math.max(score, 0.4); // 兩段接在一起了
+    return score >= 0.4 ? score : 0;
+  };
+  const rows = align(common(x, y), x, y, (p, q) => closest(p, q, like));
+  const changed = rows.map(([i, j]) => i < 0 || j < 0 || x[i] !== y[j]);
+  const nearby = []; // 用來說明在第幾頁的段落。刪掉的段落看它後面那一段
+  for (let k = rows.length - 1; k >= 0; k--) nearby[k] = rows[k][1] >= 0 ? b[rows[k][1]] : nearby[k + 1];
+  const paged = [...a, ...b].some((p) => p.page > 1);
+  const pageOf = (k, marks) => {
+    const p = nearby[k] ?? a[rows[k][0]];
+    if (!p.pages || rows[k][1] < 0) return p.page;
+    let at = 0; // 第一個改過的字
+    for (const [s, on] of marks?.[1] ?? []) { if (on) break; at += s.length; }
+    return p.pages.findLast(([from]) => from <= at)[1];
+  };
+  const out = [];
+  let [last, page] = [-1]; // 上一個列出來的位置和頁數
+  rows.forEach(([i, j], k) => {
+    if ((!changed[k] && !changed[k - 1] && !changed[k + 1]) || out.length > MAX_LINES) return; // 前後各留一段沒有改的，比較容易找到位置
+    const marks = changed[k] && i >= 0 && j >= 0 ? markWords(a[i].text, b[j].text, loose) : [];
+    const start = last !== k - 1 || !k;
+    const now = !paged ? undefined : changed[k] ? pageOf(k, marks) : start ? pageOf(k + 1) : page;
+    if (start || (loose && now !== page)) out.push({ t: '@', page: now });
+    [last, page] = [k, now];
+    if (!changed[k]) { out.push({ t: ' ', text: tidy(b[j].text) }); return; }
+    const [from, to] = marks.map((m) => m.map(([s, on]) => [tidy(s), on]));
+    if (i >= 0) out.push({ t: '-', text: tidy(a[i].text), marks: from });
+    if (j >= 0) out.push({ t: '+', text: tidy(b[j].text), marks: to });
+  });
+  return out;
+}
+
+/** 逐一比較各個部分：[內文, …其他部分]。names：其他部分的名稱 */
+function compareParts(a, b, names, loose) {
+  const lines = a.flatMap((x, i) => {
+    const found = compareParagraphs(x, b[i], loose);
+    return i && found.length ? [{ t: '#', text: names[i - 1] }, ...found] : found;
+  });
+  return { kind: 'doc', lines: lines.slice(0, MAX_LINES), truncated: lines.length > MAX_LINES };
 }
 
 /* ───────────── Word ───────────── */
@@ -291,47 +363,78 @@ function readWord(buf) {
   })];
 }
 
-function compareWord(before, after) {
-  const [a, b] = [readWord(before), readWord(after)];
-  const lines = a.flatMap((x, i) => {
-    const found = compareParagraphs(x, b[i]);
-    return i && found.length ? [{ t: '#', text: WORD_PARTS[i - 1][0]() }, ...found] : found;
+const compareWord = (before, after) => compareParts(readWord(before), readWord(after), WORD_PARTS.map(([name]) => name()));
+
+/* ───────────── PDF ───────────── */
+
+/**
+ * PDF 的段落是從位置推算出來的，前面多幾個字、換行的位置跟著改變，同一段話就可能分得不一樣。
+ * 所以先把兩邊的字對起來，整理成同樣的分段方式，才不會把沒有改的內容也列出來。
+ */
+function rejoin(a, b) {
+  const { build } = require('./pdf');
+  const [x, y] = [a, b].map((list) => list.map((p) => bare(build(p.lines).text)));
+  const out = [[], []];
+  let [i, j] = [0, 0];
+  for (const [p, q] of [...common(x, y), [a.length, b.length]]) {
+    const gap = [a.slice(i, p), b.slice(j, q)];
+    for (const [k, list] of (gap[0].length && gap[1].length ? settle(gap) : gap).entries()) out[k].push(...list);
+    if (p < a.length) { out[0].push(a[p]); out[1].push(b[q]); }
+    [i, j] = [p + 1, q + 1];
+  }
+  return out.map((list) => list.map((p) => build(p.lines)));
+}
+const LONG = 4; // 連續幾個字相同才算對得起來
+const pieces = (s) => Array.from({ length: Math.max(0, s.length - LONG + 1) }, (_, i) => s.substr(i, LONG));
+function settle(gap) {
+  // 每一行從第幾個字開始、是不是一段的開頭（2 確定、1 不確定、0 不是）
+  const sides = gap.map((list) => {
+    let [at, text] = [0, ''];
+    const rows = list.flatMap((p) => p.lines.map((line, k) => { const s = bare(line.text); const row = { line, at, start: k ? 0 : p.sure ? 2 : 1 }; at += s.length; text += s; return row; }));
+    return { rows: [...rows, { at, start: 2 }], text }; // 最後面也算一個分段的地方
   });
-  return { kind: 'doc', lines: lines.slice(0, MAX_LINES), truncated: lines.length > MAX_LINES };
+  const pairs = common(pieces(sides[0].text), pieces(sides[1].text));
+  if (!pairs.length) return gap;
+  const facing = [pairs, pairs.map(([p, q]) => [q, p])].map((same, k) => {
+    let n = 0;
+    return sides[k].rows.map(({ at }) => { // 這一行的開頭，在另一份的什麼位置：前面的字到哪裡、後面的字從哪裡開始
+      while (n < same.length && same[n][0] + LONG <= at) n++;
+      const [prev, next] = [same[n - 1], same[n]]; // next 可能橫跨這個位置
+      const [touch, across] = [prev?.[0] + LONG === at, next?.[0] < at];
+      const to = next ? next[1] + (across ? at - next[0] : 0) : Infinity;
+      const from = across && !touch ? to : prev ? prev[1] + LONG : 0;
+      return { from, to: Math.max(from, to), close: [touch && from, next?.[0] <= at && to] }; // 前後對到的字可能重疊
+    });
+  });
+  // 一邊確定是新的一段，另一邊剛好是一行的開頭：上一段只是剛好寫滿，所以另一邊也是新的一段
+  const rowAt = sides.map(({ rows }) => new Map(rows.map((r) => [r.at, r])));
+  for (let more = true; more;) {
+    more = false;
+    facing.forEach((list, k) => list.forEach(({ close }, n) => { if (sides[k].rows[n].start === 2) for (const at of close) { const r = rowAt[1 - k].get(at); if (r && r.start !== 2) { r.start = 2; more = true; } } }));
+  }
+  // 只有一邊分段：接起來
+  const starts = sides.map(({ rows }) => rows.filter((r) => r.start).map((r) => r.at));
+  return sides.map(({ rows }, k) => {
+    const [out, other] = [[], starts[1 - k]];
+    let n = 0;
+    rows.slice(0, -1).forEach((r, i) => {
+      const { from, to } = facing[k][i];
+      while (n < other.length && other[n] < from) n++;
+      if (!i || (r.start && other[n] <= to)) out.push({ lines: [r.line] }); else out.at(-1).lines.push(r.line);
+    });
+    return out;
+  });
 }
 
-function compareParagraphs(a, b) {
-  const [x, y] = [a, b].map((list) => list.map((p) => p.text));
-  // 有多像：相鄰兩個字的組合有多少比例兩邊都有，或開頭和結尾有多少字相同
-  const known = new Map();
-  const pairsOf = (s) => known.get(s) ?? known.set(s, [...s].reduce((out, c, i, all) => (i ? out.set(all[i - 1] + c, (out.get(all[i - 1] + c) ?? 0) + 1) : out), new Map())).get(s);
-  const like = (i, j) => {
-    const [p, q] = [pairsOf(x[i]), pairsOf(y[j])];
-    let same = 0;
-    for (const [g, n] of p) same += Math.min(n, q.get(g) ?? 0);
-    const [s, t] = [x[i], y[j]];
-    const short = Math.min(s.length, t.length);
-    let [head, tail] = [0, 0];
-    while (head < short && s[head] === t[head]) head++;
-    while (tail < short - head && s.at(-1 - tail) === t.at(-1 - tail)) tail++;
-    const score = Math.max((2 * same) / (s.length + t.length - 2 || 1), (head + tail) / Math.max(s.length, t.length));
-    return score >= 0.4 ? score : 0;
-  };
-  const rows = align(common(x, y), x, y, (p, q) => closest(p, q, like));
-  const changed = rows.map(([i, j]) => i < 0 || j < 0 || x[i] !== y[j]);
-  const paged = [...a, ...b].some((p) => p.page > 1);
-  const out = [];
-  let last = -1; // 上一個列出來的位置
-  rows.forEach(([i, j], k) => {
-    if (!changed[k] && !changed[k - 1] && !changed[k + 1]) return; // 前後各留一段沒有改的，比較容易找到位置
-    if (last !== k - 1 || !k) out.push({ t: '@', page: paged ? (b[rows.slice(k).find(([, q]) => q >= 0)?.[1]] ?? a[i])?.page : undefined });
-    last = k;
-    if (!changed[k]) { out.push({ t: ' ', text: tidy(y[j]) }); return; }
-    const marks = i >= 0 && j >= 0 ? markWords(x[i], y[j]).map((m) => m.map(([s, on]) => [tidy(s), on])) : [];
-    if (i >= 0) out.push({ t: '-', text: tidy(x[i]), marks: marks[0] });
-    if (j >= 0) out.push({ t: '+', text: tidy(y[j]), marks: marks[1] });
-  });
-  return out;
+/** 各個部分的 [修改前, 修改後]：內文、頁首和頁尾、註腳、註解、表單、注音 */
+function pdfParts([a, b]) {
+  const parts = a.parts.map((x, i) => (i === 0 || i === 2 ? rejoin(x, b.parts[i]) : [x, b.parts[i]]));
+  return [...parts, parts[0].map((list) => list.filter((p) => p.sounds).map(({ sounds, page }) => ({ text: sounds, page })))];
+}
+async function comparePdf(before, after) {
+  const docs = await require('./pdf').readPdfs([before, after]);
+  const parts = pdfParts(docs);
+  return { ...compareParts(parts.map((p) => p[0]), parts.map((p) => p[1]), [T`頁首和頁尾`, T`註腳`, T`註解`, T`表單`, T`注音`], true), pdf: true, pages: docs.map((d) => d.total), blank: docs[1].blank };
 }
 
 /* ───────────── Excel ───────────── */
@@ -634,15 +737,13 @@ function changedSheet(x, y, map, same) {
 
 /**
  * 比較兩份檔案；before 或 after 是 null 時，代表新增或刪除。回傳其中一種：
- * { kind: 'doc', lines }（Word）、{ kind: 'sheets', sheets }（Excel）、{ kind: 'binary', why }（看不到的原因）、null（不是 Office 檔案）
+ * { kind: 'doc', lines }（Word、PDF）、{ kind: 'sheets', sheets }（Excel）、{ kind: 'binary', why }（看不到的原因）、null（不是這幾種檔案）
  */
 function compareNow(file, before, after) {
-  try {
-    return (WORD.test(path.extname(file)) ? compareWord : compareExcel)(before, after);
-  } catch (e) {
-    const why = whyNot(e);
-    return why === 'broken' ? null : { kind: 'binary', why };
-  }
+  const failed = (e) => { const why = whyNot(e); return why === 'broken' ? null : { kind: 'binary', why, side: e.side }; };
+  const type = path.extname(file);
+  if (PDF.test(type)) return comparePdf(before, after).catch(failed);
+  try { return (WORD.test(type) ? compareWord : compareExcel)(before, after); } catch (e) { return failed(e); }
 }
 const whyNot = (e) => e.why ?? (e.code === 'ERR_BUFFER_TOO_LARGE' ? 'large' : 'broken');
 
@@ -661,23 +762,44 @@ function readText(file, buf) {
     })]);
   } catch (e) { return whyNot(e) === 'broken' ? null : []; }
 }
+/** 搜尋時用的 PDF 內容：[修改前, 修改後] 各自的一段一段。段落的分法要兩份一起看才知道，所以不能分開讀。id 相同就是沒有改過 */
+async function pdfTexts(before, after) {
+  const parts = pdfParts(await require('./pdf').readPdfs([before, after], true));
+  return [0, 1].map((k) => parts.flatMap((p) => p[k].map(({ text }) => ({ id: bare(text), text }))));
+}
 
-/** 大檔案要讀好幾秒，所以在另一條執行緒進行，畫面才不會停住。sides：前後兩份的 { data }，沒有檔案是 null；太大的檔案沒有 data */
-function compare(file, sides) {
-  if (![WORD, EXCEL].some((t) => t.test(path.extname(file)))) return null;
-  if (sides.some((s) => s && !s.data)) return { kind: 'binary', why: 'large' };
-  return new Promise((resolve) => {
-    const worker = new Worker(__filename, { workerData: { office: [file, ...sides.map((s) => s?.data)], lang: [Lang.code, Lang.words] }, resourceLimits: { maxOldGenerationSizeMb: 2048 } });
-    const done = (result) => { clearTimeout(timer); resolve(result); worker.terminate(); };
-    const timer = setTimeout(done, TIME_LIMIT, { kind: 'binary', why: 'large' });
-    worker.once('message', done);
-    worker.once('error', (e) => done(e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? { kind: 'binary', why: 'large' } : null));
+/**
+ * 大檔案要讀好幾秒，所以在另一條執行緒進行，畫面才不會停住。一次讀一份，太久或太占記憶體就放棄，結果是 LARGE。
+ * jobs 裡的東西都可以用，例如 ask('pdfTexts', 修改前, 修改後)。用完要 stop。
+ */
+const LARGE = { kind: 'binary', why: 'large' };
+function createReader() {
+  let [worker, last] = [null, Promise.resolve()];
+  const stop = () => { worker?.terminate(); worker = null; };
+  const run = (job) => new Promise((resolve) => {
+    const mine = (worker ??= new Worker(__filename, { workerData: { office: true, lang: [Lang.code, Lang.words] }, resourceLimits: { maxOldGenerationSizeMb: 2048 } }));
+    const done = (result) => { clearTimeout(timer); clearInterval(watch); mine.off('message', done).off('error', failed); resolve(result); };
+    const giveUp = (result) => { done(result); stop(); };
+    const failed = (e) => giveUp(e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? LARGE : null);
+    const timer = setTimeout(giveUp, TIME_LIMIT, LARGE);
+    const [used, limit] = [process.memoryUsage.rss(), 2e9]; // 特製的 PDF 解開後可能有好幾 GB
+    const watch = setInterval(() => { if (process.memoryUsage.rss() - used > limit) giveUp(LARGE); }, 200);
+    mine.on('message', done).on('error', failed);
+    mine.postMessage(job);
   });
+  return { stop, ask: (...job) => (last = last.then(() => run(job))) };
+}
+/** sides：前後兩份的 { data }，沒有檔案是 null；太大的檔案沒有 data */
+function compare(file, sides) {
+  if (![WORD, EXCEL, PDF].some((t) => t.test(path.extname(file)))) return null;
+  if (sides.some((s) => s && !s.data)) return LARGE;
+  const reader = createReader();
+  return reader.ask('compareNow', file, ...sides.map((s) => s?.data)).finally(reader.stop);
 }
 if (!isMainThread && workerData?.office) {
   Lang.use(...workerData.lang);
-  const [file, ...data] = workerData.office;
-  parentPort.postMessage(compareNow(file, ...data.map((d) => d && Buffer.from(d.buffer, d.byteOffset, d.byteLength))));
+  const jobs = { compareNow, pdfTexts };
+  parentPort.on('message', async ([name, ...data]) => parentPort.postMessage(await jobs[name](...data.map((d) => (d instanceof Uint8Array ? Buffer.from(d.buffer, d.byteOffset, d.byteLength) : d)))));
 }
 
-module.exports = { compare, readText, internals: { compareNow, readWord, readExcel, common, markWords, dragged } };
+module.exports = { compare, readText, createReader, internals: { compareNow, readWord, readExcel, common, markWords, dragged } };

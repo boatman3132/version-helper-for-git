@@ -1,7 +1,7 @@
 {
   "name": "version-helper-for-git",
   "productName": "版本小幫手 for Git",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "給完全不懂程式的人使用的版本管理工具，全部用滑鼠操作",
   "author": "boatman3132",
   "license": "MIT",
@@ -26,7 +26,8 @@
     "docs": "node scripts/docs.js"
   },
   "dependencies": {
-    "dugite": "^3.3.4"
+    "dugite": "^3.3.4",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -58,7 +59,11 @@
     "files": [
       "src/**/*",
       "package.json",
-      "!node_modules/dugite/git/**"
+      "!node_modules/dugite/git/**",
+      "!node_modules/@napi-rs/**",
+      "!node_modules/pdfjs-dist/!(package.json|LICENSE|cmaps|legacy){,/**}",
+      "!node_modules/pdfjs-dist/legacy/!(build){,/**}",
+      "!node_modules/pdfjs-dist/legacy/build/!(pdf.min.mjs|pdf.worker.min.mjs)"
     ],
     "extraResources": [
       {

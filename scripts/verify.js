@@ -14,7 +14,10 @@ const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 const hash = (b) => createHash('sha256').update(b).digest('hex');
 const walk = (d, base = d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name), base) : [path.relative(base, path.join(d, e.name)).split(path.sep).join('/')])).sort();
 
-const src = Object.fromEntries(walk(path.join(root, 'src')).filter((f) => !f.endsWith('.DS_Store')).map((f) => [`src/${f}`, hash(fs.readFileSync(path.join(root, 'src', f)))]));
+// 讀 PDF 的套件只放用得到的檔案。升級之後檔名可能會變，所以要確認都在，也沒有多放
+const PDFJS = 'node_modules/pdfjs-dist';
+const reader = ['legacy/build/pdf.min.mjs', 'legacy/build/pdf.worker.min.mjs', ...walk(path.join(root, PDFJS, 'cmaps')).filter((f) => f.endsWith('.bcmap')).map((f) => `cmaps/${f}`)].map((f) => `${PDFJS}/${f}`);
+const src = Object.fromEntries([...walk(path.join(root, 'src')).filter((f) => !f.endsWith('.DS_Store')).map((f) => `src/${f}`), ...reader].map((f) => [f, hash(fs.readFileSync(path.join(root, f)))]));
 const targets = [
   { name: 'Mac', file: `VersionHelper-${version}-mac-arm64.dmg`, res: `mac-arm64/${build.productName}.app/Contents/Resources`, git: 'node_modules/dugite/git', gcm: 'libexec/git-core/git-credential-manager' },
   { name: 'Windows', file: `VersionHelper-${version}-win-x64.exe`, res: 'win-unpacked/resources', git: 'vendor/git-win32-x64', gcm: 'ucrt64/bin/git-credential-manager.exe' },
@@ -23,7 +26,7 @@ for (const t of targets) {
   const res = path.join(dist, t.res);
   const pack = path.join(res, 'app.asar');
   assert.equal(JSON.parse(asar.extractFile(pack, 'package.json')).version, version, `${t.name} 版本不同`);
-  const inside = asar.listPackage(pack, {}).map((f) => f.replace(/^[\\/]/, '').replaceAll('\\', '/')).filter((f) => f.startsWith('src/') && /\.\w+$/.test(f)).sort();
+  const inside = asar.listPackage(pack, {}).map((f) => f.replace(/^[\\/]/, '').replaceAll('\\', '/')).filter((f) => (f.startsWith('src/') || f.startsWith(PDFJS)) && /\.\w+$/.test(f) && f !== `${PDFJS}/package.json`).sort();
   assert.deepEqual(inside, Object.keys(src).sort(), `${t.name} 的程式檔案不一致`);
   for (const f of inside) assert.equal(hash(asar.extractFile(pack, f)), src[f], `${t.name} 的 ${f} 不是最新版本`);
   assert.deepEqual(walk(path.join(res, 'git')), walk(path.join(root, t.git)), `${t.name} 內建的 Git 不完整`);

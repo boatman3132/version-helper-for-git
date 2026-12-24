@@ -9,6 +9,7 @@ const { pathToFileURL } = require('node:url');
 const { git, lf, home: HOME } = require('./helpers'); // 不讀取這台電腦的個人 Git 設定
 const core = require('../src/core/full');
 const { docx, table, xlsx } = require('./office-files');
+const { pdf, layout } = require('./pdf-files');
 const { serve } = require('./fake-release');
 const Lang = require('../src/core/lang');
 const SHOTS = process.env.SHOTS;
@@ -104,13 +105,13 @@ function flaws(lang) {
   if (document.querySelector('.top')?.offsetHeight > 66) say('上方工具列換行了', document.querySelector('.top'));
   const texts = [document.title, ...[...document.querySelectorAll('[title], [aria-label]')].flatMap((e) => [e.title, e.ariaLabel])];
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (walk.nextNode()) if (!walk.currentNode.parentElement.closest('script, [lang]:not(html)')) texts.push(walk.currentNode.data);
-  for (const s of texts) if (s && ((!/^(zh|ja)/.test(lang) && /[\u3000-\u30ff\u4e00-\u9fff\uff01-\uff5e]/.test(s)) || /\{\d|undefined|NaN|\[object/.test(s))) out.add(`沒有翻譯：「${s.trim().slice(0, 60)}」`);
+  for (const s of texts) if (s && ((!/^(zh|ja)/.test(lang) && /[\u3000-\u30ff\u4e00-\u9fff\uff01-\uff0a\uff0c\uff0e-\uff5e]/.test(s)) || /\{\d|undefined|NaN|\[object/.test(s))) out.add(`沒有翻譯：「${s.trim().slice(0, 60)}」`);
   return [...out];
 }
 /** 每種語言都把主要的畫面走一遍。分成兩組同時進行（part 是 1 或 2）。LANGS：只看其中幾種 */
 async function languages(part, mode) {
   const id = `${mode === 'full' ? 'Q' : 'P'}${part}`; const codes = (process.env.LANGS?.split(',') ?? Object.keys(Lang.NAMES)).filter((_, i) => i % 2 === part - 1); if (!codes.length) return;
-  const ann = { name: 'Ann', email: 'ann@example.invalid' }; const save = (msg, files, day) => t.commit(msg, files, day, ann); const list = (n) => xlsx({ Cost: [['Item', 'Price', 'Total'], ['Hotel', n, { f: 'B2*2', v: n * 2 }]] });
+  const ann = { name: 'Ann', email: 'ann@example.invalid' }; const save = (msg, files, day) => t.commit(msg, files, day, ann); const list = (n) => xlsx({ Cost: [['Item', 'Price', 'Total'], ['Hotel', n, { f: 'B2*2', v: n * 2 }]] }); const trip = (n, header) => pdf([...layout(['Trip plan', `Hotel: ${n} per night`, 'Bring a hat', 'Bring a map'], { header, rows: 2 }), ...(header ? [[], []] : [])]);
   const t = await start(id, { mode, identity: ann, recent: [] }); const { w } = t; const full = mode === 'full'; const bad = [];
   /** 這個畫面用每種語言各看一次。open：打開對話框；again：重新讀取由主程式準備的文字 */
   const look = async (name, open, again) => {
@@ -126,7 +127,7 @@ async function languages(part, mode) {
   };
   const bare = path.join(t.root, 'cloud.git'); await git.run(t.root, ['init', '-q', '--bare', '-b', 'main', bare]); const url = pathToFileURL(bare).href;
   await t.size(924, 560); await look('開始'); await look('下載專案', () => { cloneRepo(); });
-  t.dir = path.join(t.root, 'Trip'); fs.mkdirSync(t.dir); await git.initRepo(t.dir); await save('Draft', { 'plan.txt': 'a\nb\nc\nd\ne\n', 'cost.xlsx': list(1), 'old.doc': Buffer.from('d0cf11e0a1b11ae1000000', 'hex') }, '2026-10-05');
+  t.dir = path.join(t.root, 'Trip'); fs.mkdirSync(t.dir); await git.initRepo(t.dir); await save('Draft', { 'plan.txt': 'a\nb\nc\nd\ne\n', 'cost.xlsx': list(1), 'old.doc': Buffer.from('d0cf11e0a1b11ae1000000', 'hex'), 'trip.pdf': trip(100), 'scan.pdf': trip(100) }, '2026-10-05');
   await save('Second draft', { 'plan.txt': 'a\nB\nc\nd\ne\n' }, '2026-10-20'); await git.createBranch(t.dir, { name: 'idea' }); await save('New idea', { 'plan.txt': 'a\nB\nc\nd\nidea\n', 'new.txt': '1\n' }, '2026-11-02'); await git.switchBranch(t.dir, { name: 'main' }); await save('Final', { 'plan.txt': 'a\nB\nc\nd\nfinal\n' }, '2026-11-03');
   await git.addTag(t.dir, { name: 'v1', sha: (await git.getLog(t.dir)).commits[1].sha, identity: ann });
   await t.open(); await w.locator('#nav-history').waitFor();
@@ -134,9 +135,9 @@ async function languages(part, mode) {
   await git.connectRemote(t.dir, { url }); await git.run(t.dir, ['push', '-q', 'origin', 'main', 'idea:online']); await git.run(t.dir, ['fetch', '-q', 'origin']); await git.run(t.dir, ['branch', '-u', 'origin/main']);
   await t.page('save'); await t.reload(); await look('都儲存了');
   // 有修改：文字、Excel、只改格式的 Word、不能預覽的檔案
-  t.write('plan.txt', 'a\nB\nc\nmore\nfinal\n'); t.write('cost.xlsx', list(2)); t.write('old.doc', Buffer.from('d0cf11e0a1b11ae1000001', 'hex')); t.write('note.txt', 'x\n'); await t.reload(4); const file = (n) => w.locator('.file', { hasText: n }).locator('.file-main').click();
+  t.write('plan.txt', 'a\nB\nc\nmore\nfinal\n'); t.write('cost.xlsx', list(2)); t.write('old.doc', Buffer.from('d0cf11e0a1b11ae1000001', 'hex')); t.write('note.txt', 'x\n'); t.write('trip.pdf', trip(120, 'New')); t.write('scan.pdf', pdf([[]])); await t.reload(6); const file = (n) => w.locator('.file', { hasText: n }).locator('.file-main').click();
   if (full) { await w.locator('.file', { hasText: 'note.txt' }).getByRole('button', { name: /^加入/ }).click(); await w.locator('.zone.staged .file').waitFor(); }
-  await file('plan.txt'); await w.locator('.ln.add').first().waitFor(); await look('修改'); await file('cost.xlsx'); await w.locator('.sheet').first().waitFor(); await look('Excel'); await file('old.doc'); await w.locator('.empty').waitFor(); await look('舊格式');
+  await file('plan.txt'); await w.locator('.ln.add').first().waitFor(); await look('修改'); await file('cost.xlsx'); await w.locator('.sheet').first().waitFor(); await look('Excel'); await file('trip.pdf'); await w.locator('.ln mark').first().waitFor(); await look('PDF', null, async () => { ui.diff = null; await loadDiff(repo.changes.find((c) => c.path === 'trip.pdf'), mode === 'full' ? ui.side : undefined); if (!document.querySelector('.ln mark')) throw new Error('沒有重新讀取'); }); await file('scan.pdf'); await w.locator('.empty').waitFor(); await look('掃描'); await file('old.doc'); await w.locator('.empty').waitFor(); await look('舊格式');
   await look('設定', () => { openSettings(); }); await look('還沒儲存', () => { settleChanges(4); });
   if (full) await look('放棄', () => { dropChanges(['plan.txt']); });
   await git.run(t.dir, ['checkout', '-q', '-f']); await git.run(t.dir, ['reset', '-q', '--hard']); if (t.has('note.txt')) fs.unlinkSync(path.join(t.dir, 'note.txt'));
@@ -155,6 +156,30 @@ async function languages(part, mode) {
   // 合併時兩邊都改過
   await w.evaluate(() => { call('merge', { from: 'idea', into: 'main' }).catch(() => {}).then(() => refresh()); }); await w.locator('.options').first().waitFor(); await look('選擇'); await look('取消合併', () => { abortOp(); });
   assert.ok(!bad.length, `${bad.length} 個地方有問題：\n${bad.join('\n')}`); await t.end();
+}
+const leaflet = (fee, more = [], look) => pdf([...layout(['校外教學活動簡章', ...Array.from({ length: 14 }, (_, i) => `第 ${i + 1} 條　學生參加活動時應穿著整齊服裝並攜帶學生證，聽從帶隊老師的指示行動，不得擅自脫隊。`), `費用：每人 ${fee}。`, ...more, '備註：雨天改到體育館。'], { rows: 20, header: '一一五學年度', ...look }), ...(more.length ? [[]] : [])]);
+async function pdfs(t, full) {
+  const { w } = t;
+  const pick = (name) => w.locator('.file', { hasText: name }).locator('.file-main').click(); const texts = (s) => w.locator(s).allTextContents();
+  const photo = pdf([[], []]); const old = leaflet('5,000 元，含住宿和車票');
+  await t.commit('加上 PDF', { '簡章.pdf': old, '掃描.pdf': photo, '壞掉.pdf': old.subarray(0, 400) });
+  t.write('簡章.pdf', leaflet('5,800 元，含住宿、車票和保險', ['報名到九月十五日為止。'])); t.write('掃描.pdf', pdf([[]])); t.write('壞掉.pdf', old); t.write('新的.pdf', pdf(layout(['第一段', '第二段']))); await t.reload(4);
+  const check = async () => {
+    await w.locator('.ln.del').first().waitFor();
+    assert.deepEqual(await texts('.ln.del span'), ['費用：每人 5,000 元，含住宿和車票。']); assert.deepEqual(await texts('.ln.add span'), ['費用：每人 5,800 元，含住宿、車票和保險。', '報名到九月十五日為止。']);
+    assert.deepEqual(await texts('.ln mark'), ['5,000', '和', '5,800', '、', '和保險']); assert.deepEqual(await texts('.diff .gap'), ['第 2 頁']);
+    assert.deepEqual(await texts('.diff > .hint'), ['原本有 2 頁，現在有 3 頁。', '第 3 頁讀不到文字，可能是圖片。這一頁如果有修改，這裡看不出來。']);
+  };
+  await pick('簡章.pdf'); await check(); await t.shot('7PDF'); await t.small('PDF');
+  await pick('掃描.pdf'); await t.see('讀不到這個 PDF 裡的文字'); await t.see('它可能是掃描或拍照的圖片'); await t.shot('8掃描');
+  await pick('壞掉.pdf'); await t.see('修改前的 PDF 打不開'); await t.see('它可能損壞了'); await t.shot('9損壞');
+  await pick('新的.pdf'); await w.locator('.ln.add').nth(1).waitFor(); assert.deepEqual(await texts('.ln.add span'), ['第一段', '第二段', '［頁碼］']);
+  // 儲存之後，在歷史紀錄也看得到；只有排版不同時說明清楚
+  if (full) { await t.b('全部加入'); await w.locator('.zone.staged .file').nth(3).waitFor(); await w.locator('.zone.staged .file', { hasText: '簡章.pdf' }).locator('.file-main').click(); await t.see('已暫存的修改'); await check(); }
+  await w.fill('#message', '調整簡章'); await w.click('#commit'); await w.locator('.file').first().waitFor({ state: 'detached' });
+  await t.page('history'); await t.log('調整簡章').click(); await w.locator('.changed .file-main', { hasText: '簡章.pdf' }).click(); await check(); await t.shot('10歷史'); await t.small('PDF歷史');
+  assert.deepEqual(await t.find('九月十五日'), ['調整簡章']); await t.log('調整簡章').click(); await check(); assert.deepEqual(await t.marked(), ['九月十五日']); await t.shot('11搜尋'); assert.deepEqual(await t.find('學生證'), ['調整簡章', '加上 PDF']); assert.deepEqual(await w.locator('.found .commit', { hasText: '調整簡章' }).locator('.why-file').allTextContents(), ['壞掉.pdf']); await t.b('清除搜尋');
+  t.write('新的.pdf', pdf(layout(['第一段', '第二段'], { size: 16 }))); await t.page('save'); await t.reload(1); await pick('新的.pdf'); await t.see('文字沒有改變'); await t.see('可能只改了圖片、格式或排版'); await t.shot('12只有排版');
 }
 async function office(id, mode) {
   const t = await start(id, { mode }); const { w } = t; const full = mode === 'full';
@@ -179,6 +204,7 @@ async function office(id, mode) {
   await t.page('history'); await t.log('調整費用').click(); await w.locator('.changed .file-main', { hasText: '預算.xlsx' }).click(); await w.locator('.sheet').nth(1).waitFor(); assert.equal(await w.locator('.sheet .edited').count(), 3); await t.shot('5歷史'); await t.small('歷史');
   await w.locator('.changed .file-main', { hasText: '企劃書.docx' }).click(); await w.locator('.ln mark').first().waitFor();
   t.write('新的.docx', docx(['<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>第一段</w:t></w:r></w:p>', '第二段'])); await t.page('save'); await t.reload(1); await pick('新的.docx'); await t.see('文字沒有改變'); await t.shot('6只改格式');
+  await pdfs(t, full);
   await t.end();
 }
 

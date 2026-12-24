@@ -8,8 +8,8 @@
 
 | 你的電腦 | 安裝檔 |
 | --- | --- |
-| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.5.0/VersionHelper-0.5.0-mac-arm64.dmg)**（184 MB） |
-| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.5.0/VersionHelper-0.5.0-win-x64.exe)**（152 MB） |
+| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.6.0/VersionHelper-0.6.0-mac-arm64.dmg)**（185 MB） |
+| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.6.0/VersionHelper-0.6.0-win-x64.exe)**（153 MB） |
 
 免費使用，也不需要另外安裝 Git。目前不支援 Intel 晶片的 Mac。
 
@@ -52,13 +52,13 @@
 1. 選擇或拖入一個資料夾，按「開始管理」。
 2. 改完檔案後，在「儲存版本」看看改了哪裡，寫一句說明，按「儲存這個版本」。第一次會問你的名字，之後可以在「設定」修改。
 3. 想回到過去時，到「歷史紀錄」選一個版本，按「轉移到這個版本」，先看看當時的樣子。看完可以回到最新版本；確定要用回當時的內容，再按「恢復成這個版本」。
-4. 重要的版本可以加上標籤。版本多了以後，在「歷史紀錄」搜尋就找得到：標籤、說明、檔名、日期，或是改過的內容都可以，包括 Word 和 Excel 裡的字。
+4. 重要的版本可以加上標籤。版本多了以後，在「歷史紀錄」搜尋就找得到：標籤、說明、檔名、日期，或是改過的內容都可以，包括 Word、Excel 和 PDF 裡的字。
 
 每個步驟的圖片，以及分支、還原和雲端備份的用法，都在[說明書](docs/guide.md)裡。
 
 ![儲存版本：左邊是改過的檔案，右邊是改了哪些內容](docs/save.png)
 
-文字檔、圖片、Word（.docx）和 Excel（.xlsx）都能直接看到改了哪裡。Word 會標出改過的字，Excel 會標出哪一格從什麼改成什麼：
+文字檔、圖片、Word（.docx）、Excel（.xlsx）和 PDF 都能直接看到改了哪裡。Word 和 PDF 會標出改過的字，Excel 會標出哪一格從什麼改成什麼：
 
 <img src="docs/guide/excel.png" width="464" alt="預算.xlsx 改過的地方：住宿的單價從 3,600 改成 3,200，並多了保險這一列">
 

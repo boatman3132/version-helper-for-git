@@ -94,7 +94,7 @@ function foundPage() {
   return h('div.found', { id: 'timeline' },
     h('div.files-head', h('strong', { role: 'status' }, status), now && !f.done && f.percent > 0 && h('span.hint', T`已經看了 ${f.percent}% 的檔案內容`), now && f.failed && h('span.hint', T`有些內容太多，沒有全部看完`)),
     h('div.list', { 'data-scroll': 'found', class: now ? '' : 'old' }, part(T`標籤、說明、檔名等`, f?.named), part(T`改過的內容`, f?.inside),
-      now && f.done && !n && empty(T`找不到「${ui.find.trim()}」`, T`可以少輸入幾個字，或換個說法。也可以輸入日期，例如「12/24」或「上週」。`, h('p.last', T`圖片、PDF、簡報和舊格式的 Word、Excel 檔案，請用檔名找。`))));
+      now && f.done && !n && empty(T`找不到「${ui.find.trim()}」`, T`可以少輸入幾個字，或換個說法。也可以輸入日期，例如「12/24」或「上週」。`, h('p.last', T`圖片、掃描的 PDF、簡報和舊格式的 Word、Excel 檔案，請用檔名找。`))));
 }
 
 /** 剛按下的版本，內容還沒讀完之前先顯示已經知道的部分 */

@@ -16,7 +16,8 @@
 
 ## 程式的位置
 - `src/core/git.js`：兩種模式共用的 Git 操作；`src/core/full.js`：完整模式多出來的
-- `src/core/office.js`：讀出 Word、Excel 的內容來比較改了哪裡，只用 Node 內建功能，不需要加裝套件。改過後除了 `test/office.test.js`，也要用真正的 Word、Excel 存出來的檔案試一次
+- `src/core/office.js`：比較 Word、Excel、PDF 改了哪裡。Word 和 Excel 只用 Node 內建功能讀取，不需要加裝套件。改過後除了 `test/office.test.js`，也要用真正的 Word、Excel 存出來的檔案試一次
+- `src/core/pdf.js`：用 `pdfjs-dist` 讀出 PDF 的文字，再從位置推算段落、頁首頁尾和註腳。改過後除了 `test/pdf.test.js`，也要用幾種軟體實際輸出的 PDF 試一次。安裝檔裡只放用得到的幾個檔案（`package.json` 的 `build.files`），升級套件時要確認檔案名稱沒有變，並更新 `THIRD-PARTY-NOTICES.md`
 - `src/core/search.js`：在歷史紀錄裡搜尋，在另一條執行緒進行，只讀取。`src/core/words.js` 負責看懂輸入的字（日期、全形半形等），畫面也直接用同一個檔案標出找到的字。新增看得到內容的檔案格式時，搜尋的 `piecesOf`、`NO_TEXT` 也要一起改
 - 標籤：Git 不會同步「刪除標籤」，所以由 App 記在 `.git/gitsimple.json`（`goneTags` 是這裡刪掉、雲端可能還有的；`cloudTags` 是上次看到雲端有哪些，其中 `dead` 是已經從雲端刪掉的，別的電腦又傳上來時會再刪除）。下載一律用 `fetchFrom`，不要直接 `fetch`，不然刪掉的標籤會再跑回來
 - `src/core/lang.js`：切換語言，核心和畫面共用；翻譯在 `src/lang/`。有用到 `T` 的常數要放進 `Lang.each`，新的執行緒要收下 `workerData.lang`，換語言時才會跟著換

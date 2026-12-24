@@ -13,6 +13,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { git, project, home } = require('../test/helpers');
 const { docx, xlsx } = require('../test/office-files');
+const { pdf: pdfFile, layout } = require('../test/pdf-files');
 const { serve } = require('../test/fake-release');
 const root = path.join(__dirname, '..');
 const docs = path.join(root, 'docs');
@@ -151,7 +152,7 @@ async function firstUse() {
   await t.close();
 }
 
-/** 說明書第 4 章：Word 和 Excel 改了哪裡 */
+/** 說明書第 4 章：Word、Excel 和 PDF 改了哪裡 */
 async function office() {
   const p = await project('花東旅遊手冊');
   await git.initRepo(p.dir);
@@ -160,14 +161,18 @@ async function office() {
     const sum = (r) => ({ f: `B${r}*C${r}`, v: items[r - 2][1] * 30, as: '#,##0' });
     return xlsx({ 預算: [['項目', '單價', '人數', '小計'], ...items.map(([name, price], i) => [name, { v: price, as: '#,##0' }, 30, sum(i + 2)]), ['合計', null, null, { f: `SUM(D2:D${items.length + 1})`, v: items.reduce((n, x) => n + x[1] * 30, 0), as: '#,##0' }]] });
   };
-  await diary(p)('寫好企劃書和預算', { '企劃書.docx': text('5,650 元，含住宿和車票'), '預算.xlsx': cost(['車票', 1200], ['住宿', 3600], ['泛舟', 850]) });
+  const rules = Array.from({ length: 20 }, (_, i) => `第 ${i + 1} 條　活動時請聽從帶隊老師的指示，不要自己脫隊；身體不舒服時，馬上告訴老師。`);
+  const leaflet = (time, ...more) => pdfFile(layout(['花東三日旅遊須知', ...rules, `集合：早上 ${time}，台北車站東三門。`, ...more, '沒有參加的同學請到圖書館自習。'], { rows: 32 }));
+  await diary(p)('寫好企劃書和預算', { '企劃書.docx': text('5,650 元，含住宿和車票'), '預算.xlsx': cost(['車票', 1200], ['住宿', 3600], ['泛舟', 850]), '須知.pdf': leaflet('7:30') });
   await p.write('企劃書.docx', text('5,450 元，含住宿、車票和保險', '報名：9 月 15 日前向小華報名。')); await p.write('預算.xlsx', cost(['車票', 1200], ['住宿', 3200], ['保險', 200], ['泛舟', 850]));
   const t = await launch(p, { identity: who, size: SIZE });
   const { w } = t; const pick = (f) => w.locator('.file', { hasText: f }).locator('.file-main').click();
   const shot = async (file) => { const [a, b] = [await w.locator('.viewer').boundingBox(), await w.locator('.diff').boundingBox()]; await t.shot(file, [], [a.x, a.y, SIZE[0], Math.round(b.y + b.height + 16)]); };
   await t.press('選擇資料夾'); await pick('企劃書.docx'); await t.see('報名：9 月 15 日前向小華報名。'); await t.see('新增的內容'); await t.see('刪除的內容'); await shot('guide/word.png');
+  await p.write('須知.pdf', leaflet('7:10', '請帶健康保險卡。')); await t.refresh(); await pick('須知.pdf'); await t.see('請帶健康保險卡。'); await t.see('第 2 頁'); await shot('guide/pdf.png');
   await pick('預算.xlsx'); await t.see('改了 1 格，新增 1 列'); await t.see('公式的結果跟著變'); await shot('guide/excel.png');
   await p.write('企劃書.docx', docx(['<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>花東三日旅遊企劃書</w:t></w:r></w:p>', '集合：早上 7:30，台北車站東三門。', '費用：每人 5,650 元，含住宿和車票。'])); await t.refresh(); await pick('企劃書.docx'); await t.see('文字沒有改變');
+  await p.write('須知.pdf', pdfFile([[]])); await t.refresh(); await pick('須知.pdf'); await t.see('讀不到修改後的 PDF 裡的文字');
   await t.close();
 }
 

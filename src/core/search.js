@@ -9,20 +9,20 @@ const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const Lang = require('./lang');
 const git = require('./git');
-const { readText } = require('./office');
+const { readText, createReader } = require('./office');
 const { fold, parse, onDate, marks } = require('./words');
 const { run } = git;
-const { text, headSha } = git.internals;
+const { text, headSha, previewLimit } = git.internals;
 
 const MAX_COMMITS = 50000;
 const [MAX_NAMED, MAX_INSIDE, MAX_WHY] = [300, 200, 3]; // 最多列出幾個版本，每個版本最多列出幾個檔案
-const [TEXT_LIMIT, OFFICE_LIMIT] = [3e6, 15e6]; // 和畫面上看得到內容的大小相同（見 getDiff）
+const TEXT_LIMIT = 3e6; // 和畫面上看得到內容的大小相同（見 getDiff）
 const [KEEP_PIECES, KEEP_CHANGES] = [8e6, 40e6]; // 留在記憶體裡的字數
 const SNIPPET = 90;
 const REST = 300e3; // 這麼久沒有搜尋，就把記憶體還給電腦
-const OFFICE = /^\.(do[ct]|xl[st])[xm]?$/i;
+const [OFFICE, PDF] = [/^\.(do[ct]|xl[st])[xm]?$/i, /\.pdf$/i];
 /** 這些檔案看不到文字內容，只用檔名找 */
-const NO_TEXT = /\.(png|jpe?g|gif|webp|bmp|svg|ico|heic|tiff?|psd|ai|pdf|pp[ts][xm]?|zip|rar|7z|t?gz|tar|dmg|iso|exe|dll|so|dylib|bin|mp[34]|m4[av]|mov|avi|mkv|wav|flac|[ot]tf|woff2?|key|pages|numbers|sqlite|db)$/i;
+const NO_TEXT = /\.(png|jpe?g|gif|webp|bmp|svg|ico|heic|tiff?|psd|ai|pp[ts][xm]?|zip|rar|7z|t?gz|tar|dmg|iso|exe|dll|so|dylib|bin|mp[34]|m4[av]|mov|avi|mkv|wav|flac|[ot]tf|woff2?|key|pages|numbers|sqlite|db)$/i;
 const QUIET = { env: { GIT_NO_LAZY_FETCH: '1' } }; // 只看這台電腦上有的，不連線
 
 /** 記住最近用過的東西，總字數超過 max 時，從最舊的開始忘記 */
@@ -43,8 +43,8 @@ function createCache(max) {
 
 /* ───────────── 版本之間改了哪些內容 ───────────── */
 
-const shown = (u) => (typeof u === 'string' ? u : u.cells.filter(Boolean).join(' ｜ '));
-const idOf = (u) => (typeof u === 'string' ? u : `${u.key}\u0002${u.cells.join('\u0001')}`);
+const shown = (u) => (typeof u === 'string' ? u : u.text ?? u.cells.filter(Boolean).join(' ｜ '));
+const idOf = (u) => (typeof u === 'string' ? u : u.id ?? `${u.key}\u0002${u.cells.join('\u0001')}`);
 
 /** 檔案內容切成一段一段：一行文字、Word 的一段、Excel 的一列。看不到內容的檔案是空的 */
 function piecesOf(file, data) {
@@ -90,6 +90,7 @@ function createSearch(dir) {
   const sizes = new Map(); // 內容的代碼 → 大小，沒有就是讀不到
   const names = new Map(); // 檔名 → 搜尋用的文字
   const [pieces, changes] = [createCache(KEEP_PIECES), createCache(KEEP_CHANGES)];
+  const [pdf, reading, heavy] = [createReader(), new Map(), new Set()]; // 讀 PDF 的執行緒；正在讀的；讀太久的檔案，其他版本也不用讀了
   const nameOf = (file) => names.get(file) ?? names.set(file, fold(file)).get(file);
 
   /** 有哪些版本和標籤 */
@@ -131,15 +132,15 @@ function createSearch(dir) {
     }
   }
 
-  const typeOf = (f) => (OFFICE.test(path.extname(f.path)) ? path.extname(f.path).toLowerCase() : '');
+  const typeOf = (f) => (OFFICE.test(path.extname(f.path)) || PDF.test(f.path) ? path.extname(f.path).toLowerCase() : '');
   const keyOf = (f) => `${typeOf(f)}:${f.was.join()}>${f.now}`;
   const readable = (f) => !f.same && !NO_TEXT.test(f.path) && (f.now || f.was.some(Boolean));
 
-  /** 讀出這些檔案的內容。list：代碼 → 檔名 */
+  /** 讀出這些檔案，切成一段一段。list：代碼 → 檔名。PDF 要前後兩份一起看，所以先不切。回傳原本的內容 */
   async function load(list, signal) {
-    if (!list.size) return;
-    const { stdout: buf } = await run(dir, ['cat-file', '--batch'], { ...QUIET, signal, binary: true, input: `${[...new Set([...list.values()].map((x) => x.oid))].join('\n')}\n` });
     const data = new Map();
+    if (!list.size) return data;
+    const { stdout: buf } = await run(dir, ['cat-file', '--batch'], { ...QUIET, signal, binary: true, input: `${[...new Set([...list.values()].map((x) => x.oid))].join('\n')}\n` });
     for (let at = 0; at < buf.length;) {
       const end = buf.indexOf(10, at);
       if (end < 0) break;
@@ -148,10 +149,23 @@ function createSearch(dir) {
       if (size) { if (type === 'blob') data.set(oid, buf.subarray(at, at + Number(size))); at += Number(size) + 1; }
     }
     for (const [key, { oid, file }] of list) {
+      if (PDF.test(file)) continue;
       const p = data.has(oid) ? piecesOf(file, data.get(oid)) : [];
       pieces.set(key, p, p.reduce((n, u) => n + shown(u).length + 20, 0));
       if (OFFICE.test(path.extname(file))) { await new Promise(setImmediate); signal?.throwIfAborted(); } // 讀 Word、Excel 比較久，中間要能停下來
     }
+    return data;
+  }
+
+  /** PDF 改了哪些段落。data：代碼 → 檔案的內容 */
+  async function readPdf(f, data) {
+    const own = (id) => data.has(id) && new Uint8Array(data.get(id)); // 只傳這一份，不然整批都會抄過去
+    const pairs = [];
+    for (const id of f.was) {
+      const pair = !heavy.has(f.path) && await pdf.ask('pdfTexts', own(id), own(f.now));
+      if (Array.isArray(pair)) pairs.push(pair); else if (pair) heavy.add(f.path);
+    }
+    return pairs.length ? changesOf(pairs.map(([old]) => old), pairs[0][1]) : [];
   }
 
   /** 依序看完每個檔案改過的內容，看完一個就呼叫 each */
@@ -167,22 +181,30 @@ function createSearch(dir) {
         for (let bytes = 0; i < stop && list.size < batch && bytes < 12e6; i++) {
           const { f } = jobs[i];
           group.push(jobs[i]);
-          if (!changes.has(keyOf(f))) for (const id of [...f.was, f.now]) {
+          if (!changes.has(keyOf(f)) && !reading.has(keyOf(f)) && !heavy.has(f.path)) for (const id of [...f.was, f.now]) {
             const key = `${typeOf(f)}:${id}`;
-            if (!id || pieces.has(key) || list.has(key) || !(sizes.get(id) <= (typeOf(f) ? OFFICE_LIMIT : TEXT_LIMIT))) continue;
+            if (!id || pieces.has(key) || list.has(key) || !(sizes.get(id) <= (typeOf(f) ? previewLimit(f.path) : TEXT_LIMIT))) continue;
             list.set(key, { oid: id, file: f.path });
             bytes += sizes.get(id);
           }
         }
         const mine = new Map(); // 這一批要用的先拿好，才不會讀到一半又被忘記
         for (const { f } of group) for (const id of [...f.was, f.now]) { const key = `${typeOf(f)}:${id}`; if (id && pieces.has(key)) mine.set(key, pieces.get(key)); }
-        await load(list, signal);
+        const data = await load(list, signal);
         for (const key of list.keys()) mine.set(key, pieces.get(key) ?? []);
         for (const job of group) {
           const { f } = job;
           const of = (id) => (id && mine.get(`${typeOf(f)}:${id}`)) || [];
-          let list = changes.get(keyOf(f));
-          if (!list) { list = changesOf(f.was.map(of), of(f.now)); changes.set(keyOf(f), list, list.reduce((n, u) => n + u.text.length * 2 + 60, 0)); }
+          const key = keyOf(f);
+          let list = changes.get(key);
+          if (!list) {
+            if (PDF.test(f.path)) { // 前一次搜尋可能正在讀同一份，等它讀完就好
+              if (!reading.has(key)) reading.set(key, readPdf(f, data).finally(() => reading.delete(key)));
+              list = await reading.get(key);
+            } else list = changesOf(f.was.map(of), of(f.now));
+            changes.set(key, list, list.reduce((n, u) => n + u.text.length * 2 + 60, 0));
+            signal?.throwIfAborted();
+          }
           if (each(job, list) === false) return;
         }
         batch = Math.min(400, batch * 2);
@@ -247,6 +269,7 @@ function createSearch(dir) {
       if (Date.now() - last > 150) report();
       return !more;
     }, signal);
+    if (!reading.size) pdf.stop();
     tell({ inside, percent: 100, done: true, more });
   }
   return { find };
