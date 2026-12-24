@@ -15,7 +15,7 @@
 
 **第一次使用？** 請看[圖文說明書](docs/guide.md)，從安裝開始，一步一步照著做。也可以[下載 PDF 版](https://github.com/boatman3132/version-helper-for-git/raw/main/docs/版本小幫手-使用說明書.pdf)，方便列印或傳給別人。
 
-> **這是測試版。** 第一次使用時，請先用練習用的資料夾試試看。Windows 版目前只檢查過安裝檔的內容，還沒有在實際的 Windows 電腦上完整測試，遇到問題歡迎[告訴我們](https://github.com/boatman3132/version-helper-for-git/issues)。
+> **這是測試版。** 第一次使用時，請先用練習用的資料夾試試看。Windows 版已經在實際的電腦上確認可以安裝和自動更新，其他功能還沒有完整測試，遇到問題歡迎[告訴我們](https://github.com/boatman3132/version-helper-for-git/issues)。
 
 ![歷史紀錄：每一次儲存的版本都列在這裡，可以隨時回去看](docs/history.png)
 
