@@ -28,12 +28,13 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', down: '<path d="m6 9.500 6 6 6-6"/>',
   more: '<circle cx="5" cy="12" r="1.300"/><circle cx="12" cy="12" r="1.300"/><circle cx="19" cy="12" r="1.300"/>',
   merge: '<circle cx="6" cy="5" r="2.200"/><circle cx="6" cy="19" r="2.200"/><circle cx="18" cy="12" r="2.200"/><path d="M6 7.200v9.600M6 8c1 3.500 5 4 9.800 4"/>',
-  back: '<path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 5 5v1"/>', tag: '<path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8.300" cy="8.300" r="1.200"/>',
+  back: '<path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 5 5v1"/>', search: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/>', tag: '<path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8.300" cy="8.300" r="1.200"/>',
   gear: '<circle cx="12" cy="12" r="3.200"/><path d="M12 3v2.600M12 18.400V21M3 12h2.600M18.400 12H21M5.600 5.600l1.900 1.900M16.500 16.500l1.900 1.900M5.600 18.400l1.900-1.900M16.500 7.500l1.900-1.900"/>',
   stash: '<path d="M3.500 13h5l1.500 2.500h4l1.500-2.500h5M5.500 5h13l2.500 8v4.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500V13z"/>',
   list: '<path d="M9 6.500h11M9 12h11M9 17.500h11"/><circle cx="4.700" cy="6.500" r=".9"/><circle cx="4.700" cy="12" r=".9"/><circle cx="4.700" cy="17.500" r=".9"/>',
   minus: '<path d="M5 12h14"/>', up: '<path d="m6 14.500 6-6 6 6"/>', fetch: '<path d="M20 12a8 8 0 1 1-2.400-5.700L20 8.500M20 4v4.500h-4.500"/>',
   pull: '<path d="M12 4v13m0 0 5-5m-5 5-5-5M5 20.500h14"/>', push: '<path d="M12 20V7m0 0 5 5m-5-5-5 5M5 3.500h14"/>', copy: '<rect x="8.500" y="8.500" width="11" height="11" rx="2"/><path d="M15.500 5.500a2 2 0 0 0-2-2h-7a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2"/>',
+  globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c2.500 2.600 3.700 5.400 3.700 8.500s-1.200 5.900-3.700 8.500c-2.500-2.600-3.700-5.400-3.700-8.500s1.200-5.900 3.700-8.500z"/>',
   warn: '<path d="M12 4 2.800 20h18.400zM12 10v4.500M12 17.300v.2"/>', x: '<path d="m6 6 12 12M18 6 6 18"/>',
 };
 function icon(name, size = 18) {
@@ -44,11 +45,12 @@ function icon(name, size = 18) {
   return s;
 }
 
-/** 白話在前，Git 原詞用小字附在旁邊 */
-const term = (word, git) => [h('span', word), h('span.term', git)];
+/** Git 原詞用小字附在旁邊。白話裡已經有這個詞的話就不用（例如英文的 Commit） */
+const small = (git, word = '') => git && !word.toLowerCase().includes(git.toLowerCase()) && h('span.term', git);
+const term = (word, git) => [h('span', word), small(git, word)];
 
 function button(label, onclick, { kind = '', git, ico, ...rest } = {}) {
-  return h('button.btn', { type: 'button', class: kind, onclick, ...rest }, ico && icon(ico, 16), h('span', label), git && h('span.term', git));
+  return h('button.btn', { type: 'button', class: kind, onclick, ...rest }, ico && icon(ico, 16), term(label, git));
 }
 
 /** 對話框；回傳按下的動作（取消為 null）。body 可以是函式，用來取得輸入值 */
@@ -63,7 +65,7 @@ function ask({ title, text, body, actions, tone }) {
       err.textContent = '';
       try { finish((await a.run()) ?? true); } catch (e) { err.textContent = e.message; btn.disabled = false; }
     };
-    const list = actions ?? [{ label: '知道了', value: true, primary: true }];
+    const list = actions ?? [{ label: T`知道了`, value: true, primary: true }];
     dlg.append(h('form', { method: 'dialog', novalidate: true, onsubmit: (e) => { e.preventDefault(); dlg.querySelector('.btn.primary, .btn.danger')?.click(); } },
       h('h2', title), text && [].concat(text).map((t) => h('p', t)), body,
       h('div.dialog-foot', err, h('div.dialog-actions', list.map((a) => button(a.label, (e) => go(a, e.currentTarget), { kind: a.primary ? 'primary' : a.danger ? 'danger' : '', git: a.git }))))));
@@ -73,7 +75,8 @@ function ask({ title, text, body, actions, tone }) {
     (dlg.querySelector('input:not([type=radio]):not([type=checkbox])') ?? dlg.querySelector('.btn.primary') ?? dlg.querySelector('.btn'))?.focus();
   });
 }
-const CANCEL = { label: '取消', cancel: true, value: null };
+let CANCEL;
+Lang.each(() => { CANCEL = { label: T`取消`, cancel: true, value: null }; });
 
 /** 一組單選卡片。options：[{ value, title, git, text }] */
 function radioCards(name, options, value, onpick) {
@@ -82,9 +85,9 @@ function radioCards(name, options, value, onpick) {
 }
 
 /** 單一欄位的輸入對話框，run 失敗時錯誤顯示在欄位下方 */
-function askText({ title, text, label, value = '', placeholder, action, git, run, extra, preview }) {
+function askText({ title, text, label, value = '', action, git, run, extra, preview }) {
   const hint = h('p.hint');
-  const input = h('input.input', { type: 'text', value, placeholder, 'aria-label': label ?? title, maxlength: 400, oninput: () => update() });
+  const input = h('input.input', { type: 'text', value, 'aria-label': label ?? title, maxlength: 400, oninput: () => update() });
   const update = () => { hint.textContent = preview?.(input.value) ?? ''; };
   update();
   return ask({ title, text, body: h('div.field', label && h('label', label), input, preview && hint, extra), actions: [CANCEL, { label: action, git, primary: true, run: () => run(input.value) }] });
@@ -101,7 +104,7 @@ function toast(message, undo) {
 /** 小選單 */
 function menu(anchor, items) {
   document.querySelector('.menu')?.remove();
-  const el = h('div.menu', { role: 'menu' }, items.filter(Boolean).map((i) => i === '-' ? h('hr') : h('button', { type: 'button', role: 'menuitem', class: i.danger ? 'danger' : '', disabled: i.disabled, onclick: () => { close(); i.run(); } }, i.color && h('span.dot', { style: { '--c': i.color } }), h('span', i.label), i.checked && icon('check', 15), i.git && h('span.term', i.git))));
+  const el = h('div.menu', { role: 'menu' }, items.filter(Boolean).map((i) => i === '-' ? h('hr') : h('button', { type: 'button', role: 'menuitem', class: i.danger ? 'danger' : '', disabled: i.disabled, lang: i.lang, onclick: () => { close(); i.run(); } }, i.color && h('span.dot', { style: { '--c': i.color } }), h('span', i.label), i.checked && icon('check', 15), small(i.git, i.label))));
   const close = () => { el.remove(); removeEventListener('pointerdown', outside, true); removeEventListener('keydown', key, true); };
   const outside = (e) => { if (!el.contains(e.target)) close(); };
   const key = (e) => {
@@ -117,18 +120,17 @@ function menu(anchor, items) {
   setTimeout(() => { addEventListener('pointerdown', outside, true); addEventListener('keydown', key, true); });
 }
 
+/** 儲存的時間。放在句子裡面時用 when；單獨顯示時用 When，開頭要大寫的語言才會大寫 */
 function when(unix) {
   const d = new Date(unix * 1000);
   const now = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  const t = `${p(d.getHours())}:${p(d.getMinutes())}`;
   const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
-  if (days === 0) return `今天 ${t}`;
-  if (days === 1) return `昨天 ${t}`;
-  return `${d.getFullYear() === now.getFullYear() ? '' : `${d.getFullYear()} 年 `}${d.getMonth() + 1} 月 ${d.getDate()} 日 ${t}`;
+  if (days !== 0 && days !== 1) return Lang.dateText(d, d.getFullYear() !== now.getFullYear());
+  return `${new Intl.RelativeTimeFormat(Lang.code, { numeric: 'auto' }).format(-days, 'day')} ${[d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':')}`;
 }
+const When = (unix) => { const [first, ...rest] = when(unix); return first.toLocaleUpperCase(Lang.code) + rest.join(''); };
 function sizeText(n) {
   if (n == null) return '';
-  if (n < 1024) return `${n} 位元組`;
+  if (n < 1024) return T`${n} 位元組`;
   return n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 }

@@ -34,7 +34,7 @@ function diary(p) {
 async function launch(p, { identity, size, update = '' }) {
   const data = path.join(p.root, 'data');
   fs.mkdirSync(data);
-  if (identity) fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ identity }));
+  fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ lang: 'zh-TW', identity }));
   const env = { ...process.env, HOME: home, GIT_SIMPLE_UPDATE: update }; delete env.ELECTRON_RUN_AS_NODE;
   const app = await _electron.launch({ args: ['.', `--user-data-dir=${data}`, '--force-device-scale-factor=2'], cwd: root, env });
   const w = await app.firstWindow(); w.setDefaultTimeout(5000);
@@ -54,7 +54,7 @@ async function launch(p, { identity, size, update = '' }) {
     page: (id) => w.click(`#nav-${id}`),
     see: (text) => w.getByText(text).first().waitFor(),
     refresh: () => w.evaluate(() => refresh()),
-    /** marks：[編號或 null, 要框起來的地方, 編號的位置：side 左邊外側、corner 左上角、right 右上角]；crop：只拍 [左, 上, 右, 下] 或某個元素的周圍 */
+    /** marks：[編號或 null, 要框起來的地方, 編號的位置：side 左邊外側、corner 左上角、right 右上角、low 右下角]；crop：只拍 [左, 上, 右, 下] 或某個元素的周圍 */
     shot: async (file, marks = [], crop = [0, 0, ...size]) => {
       const alone = !Array.isArray(crop); // 只拍對話框時，背景留白比較清楚
       await w.evaluate((hide) => { document.querySelectorAll('.toast').forEach((e) => e.remove()); document.activeElement?.blur(); document.documentElement.style.pointerEvents = 'none'; document.getElementById('app').style.visibility = hide ? 'hidden' : ''; }, alone);
@@ -77,7 +77,7 @@ async function launch(p, { identity, size, update = '' }) {
         for (const b of list) {
           top.append(box(`left:${b.x - 5}px;top:${b.y - 5}px;width:${b.width + 10}px;height:${b.height + 10}px;border:3px solid #e8590c;border-radius:12px`));
           if (b.n == null) continue;
-          const [cx, cy] = { side: [b.x - 20, b.y + b.height / 2], corner: [b.x - 4, b.y - 4], right: [b.x + b.width + 4, b.y - 4] }[b.at];
+          const [cx, cy] = { side: [b.x - 20, b.y + b.height / 2], corner: [b.x - 4, b.y - 4], right: [b.x + b.width + 4, b.y - 4], low: [b.x + b.width + 4, b.y + b.height + 3] }[b.at];
           const dot = box(`left:${cx - 14}px;top:${cy - 14}px;width:28px;height:28px;border-radius:50%;background:#e8590c;color:#fff;font:700 16px/28px system-ui;text-align:center;box-shadow:0 0 0 2.5px #fff`);
           dot.textContent = b.n; top.append(dot);
         }
@@ -184,13 +184,28 @@ async function goBack() {
   const t = await launch(p, { identity: who, size: SIZE });
   const { w } = t; const old = () => w.locator('.commit', { hasText: '排好三天的行程' }).first(); const read = (f) => fs.readFileSync(path.join(p.dir, f), 'utf8');
   await t.press('選擇資料夾'); await t.page('history'); await old().click(); await t.see('這個版本改了 1 個檔案');
-  await t.button('加標籤').waitFor();
-  await t.shot('guide/history.png', [[1, t.button('轉移到這個版本')], [2, t.button('恢復成這個版本')], [3, t.button('另存這份檔案'), 'corner']], [0, 0, 960, 440]);
-  await t.press('另存這份檔案'); await t.see('已另存舊版檔案'); assert.ok(fs.readFileSync(path.join(p.root, '另存的檔案.txt'), 'utf8').includes('太魯閣')); assert.equal(read('行程.txt'), final);
-  await t.press('轉移到這個版本'); await t.see('看完後記得回到'); assert.ok(read('行程.txt').includes('太魯閣')); await t.button('從這裡建立分支').waitFor();
-  await t.shot('guide/travel.png', [[null, t.button('回到最新版本')]], [212, 0, 960, await w.locator('.banner').evaluate((e) => Math.round(e.getBoundingClientRect().bottom))]);
+  for (const later of ['恢復成這個版本', '從這裡建立分支', '加標籤']) assert.equal(await t.button(later).count(), 0, later); // 轉移過去之後才會出現
+  await t.button('行程.txt').click(); await t.see('太魯閣步道');
+  await t.shot('guide/history.png', [[1, t.button('轉移到這個版本')], [2, t.button('另存這份檔案'), 'corner']], [0, 0, 960, 490]);
+  // 找版本：改過的內容、標籤、說明、檔名、名字、日期都找得到
+  const day = /^排好三天的行程 (.+)$/m.exec((await git.run(p.dir, ['log', '--format=%s %cd', '--date=format-local:%m/%d'])).stdout)[1];
+  const find = async (text, want) => { await w.fill('#find', text); await w.waitForFunction((x) => ui.find === x && ui.findKey.includes(x) && ui.found?.id === findId && ui.found.done, text); assert.deepEqual(await w.locator('.found .commit-title').allTextContents(), want, text); };
+  await find('太魯閣', ['第二天改成泛舟', '排好三天的行程']); await w.locator('.found .commit').first().click(); await t.see('秀姑巒溪泛舟'); await w.waitForFunction(() => CSS.highlights.get('found')?.size === 1);
+  await t.shot('guide/find.png', [[1, w.locator('.find .input')], [2, w.locator('.found .commit').first()]], [0, 0, 960, 534]);
+  for (const [text, want] of [['三天', ['排好三天的行程']], ['預算', ['加上預算表']], ['車票', ['加上預算表']], [`${day} ${who.name}`, ['排好三天的行程']], ['太魯閣 泛舟', ['第二天改成泛舟']]]) await find(text, want);
+  await t.press('清除搜尋');
+  // 加標籤、刪除標籤
+  await w.locator('.commit').first().click(); await t.press('加標籤'); await t.dialog().getByLabel('標籤名稱').fill('交給老師的版本'); await t.press('加上標籤', t.dialog()); await t.see('已加上標籤「交給老師的版本」'); await find('老師', ['補上集合時間']); await t.press('清除搜尋');
+  const untag = t.button(/^刪除標籤/); const top = async (e) => { const b = await e.boundingBox(); return [Math.round(b.x), Math.round(b.y), Math.round(b.x + b.width), Math.round(b.y + b.height)]; }; const pane = await top(w.locator('.viewer'));
+  await t.shot('guide/tag.png', [[1, t.button('加標籤'), 'low'], [2, untag, 'low']], [pane[0], pane[1], 960, (await top(w.locator('.detail .actions')))[3] + 24]);
+  await t.see('顯示'); await w.locator('#ref').selectOption({ label: '有標籤的版本' }); await w.waitForFunction(() => document.querySelectorAll('.commit').length === 1);
+  await untag.click(); await t.dialog().getByText('只會拿掉標籤，版本和檔案都不會改變。').waitFor(); await t.press('刪除', t.dialog()); await t.see('已刪除標籤「交給老師的版本」'); await w.waitForFunction(() => document.querySelectorAll('.commit').length === 5);
+  await old().click(); await t.button('行程.txt').click(); await t.press('另存這份檔案'); await t.see('已另存舊版檔案'); assert.ok(fs.readFileSync(path.join(p.root, '另存的檔案.txt'), 'utf8').includes('太魯閣')); assert.equal(read('行程.txt'), final);
+  const travel = async () => { await old().click(); await t.press('轉移到這個版本'); await t.see('看完後記得回到'); assert.ok(read('行程.txt').includes('太魯閣')); await t.button('加標籤').waitFor(); };
+  await travel(); await t.shot('guide/travel.png', [[1, t.button('回到最新版本')], [2, t.button('恢復成這個版本')], [3, t.button('從這裡建立分支')]], [0, 0, 960, 490]);
+  await t.press('從這裡建立分支'); await t.dialog().getByLabel('分支名稱').waitFor(); await t.press('取消', t.dialog());
   await t.press('回到最新版本'); await t.see('已回到「main」的最新版本'); assert.equal(read('行程.txt'), final);
-  await old().click(); await t.press('恢復成這個版本'); await t.press('恢復', t.dialog()); await t.see('已恢復，並記成一個新版本'); assert.ok(read('行程.txt').includes('太魯閣'));
+  await travel(); await t.press('恢復成這個版本'); await t.press('恢復', t.dialog()); await t.see('已恢復，並記成一個新版本'); assert.ok(read('行程.txt').includes('太魯閣'));
   // 剛存的版本存錯了
   await w.locator('.commit').first().click(); await t.press('取消這次提交'); await t.press('取消提交', t.dialog()); await t.see('已取消，檔案內容都還在');
   await t.press('放棄修改'); await t.press('放棄修改', t.dialog()); await t.see('所有修改都已經儲存'); assert.equal(read('行程.txt'), final);
@@ -240,13 +255,14 @@ async function branches() {
 /** 說明書第 9 章：更新到新版本 */
 async function newVersion() {
   const p = await project('花東旅遊手冊');
-  const site = await serve({ version: '0.5.0', size: 178e6 });
+  const newer = require('../package.json').version.replace(/\d+\.\d+$/, (x) => `${+x.split('.')[0] + 1}.0`); // 比現在的版本新
+  const site = await serve({ version: newer, size: 178e6 });
   const t = await launch(p, { identity: who, size: SIZE, update: site.url });
-  await t.dialog().getByText('有新版本 0.5.0').waitFor();
+  await t.dialog().getByText(`有新版本 ${newer}`).waitFor();
   await t.shot('guide/update.png', [[1, t.dialog().locator('label.check')], [2, t.button('更新', t.dialog()), 'right']], t.dialog());
-  await t.press(/^更新$/, t.dialog()); await t.dialog().getByText('新版本 0.5.0 準備好了').waitFor({ timeout: 20e3 }); await t.button('重新開啟並更新', t.dialog()).waitFor(); await t.press('下次打開時再更新', t.dialog());
+  await t.press(/^更新$/, t.dialog()); await t.dialog().getByText(`新版本 ${newer} 準備好了`).waitFor({ timeout: 20e3 }); await t.button('重新開啟並更新', t.dialog()).waitFor(); await t.press('下次打開時再更新', t.dialog());
   await t.press('設定'); await t.dialog().getByLabel('有新版本時').selectOption({ label: '不要檢查' }); await t.press('套用', t.dialog()); await t.see('不會再檢查有沒有新版本');
-  await t.press('設定'); await t.press('檢查更新', t.dialog()); await t.dialog().getByText('有新版本 0.5.0').waitFor();
+  await t.press('設定'); await t.press('檢查更新', t.dialog()); await t.dialog().getByText(`有新版本 ${newer}`).waitFor();
   await t.close(); site.close();
 }
 

@@ -8,6 +8,9 @@
 const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { inflateRawSync } = require('node:zlib');
+const Lang = require('./lang');
+
+const { T } = Lang;
 
 const [WORD, EXCEL] = [/^\.(docx|docm|dotx|dotm|doc)$/i, /^\.(xlsx|xlsm|xltx|xltm|xls)$/i];
 const MAX_PART = 200e6; // 解開後的大小上限，特製的檔案才不會把記憶體用光
@@ -198,7 +201,7 @@ function align(kept, a, b, fill) {
 const closest = (p, q, like) => pairUp(p.length, q.length, (i, j) => like(p[i], q[j])).map(([i, j]) => [p[i] ?? -1, q[j] ?? -1]);
 
 /** 一段文字裡改過的部分。回傳兩邊各自的 [[文字, 是否改過], …] */
-const PIECE = /［圖片[^］]*］|[\p{Script=Latin}\p{N}]+(?:[.,:'’/-][\p{Script=Latin}\p{N}]+)*|\s|./gsu;
+const PIECE = /\ue000[^\ue002]*\ue002|[\p{Script=Latin}\p{N}]+(?:[.,:'’/-][\p{Script=Latin}\p{N}]+)*|\s|./gsu;
 function markWords(a, b) {
   const [x, y] = [a, b].map((s) => s.match(PIECE) ?? []);
   const [cx, cy] = [x, y].map((s) => s.map(() => true));
@@ -216,9 +219,9 @@ function markWords(a, b) {
 /* ───────────── Word ───────────── */
 
 const SYMBOLS = { F0FE: '☑', F0FD: '☒', F0A8: '☐', F06F: '☐', F0FC: '✓', F0FB: '✗' }; // 用「插入符號」放進去的核取方塊
-/** 圖片在文字裡記成 ［圖片 + 內容代碼］，換成另一張圖片時才看得出來；顯示之前再拿掉代碼 */
-const picture = (crc) => `［圖片\ue000${crc.toString(16)}］`;
-const tidy = (s) => s.replace(/\ue000[0-9a-f]*/g, '');
+/** 圖片在文字裡記成「［圖片］」，前面藏著內容的代碼，換成另一張圖片時才看得出來；顯示之前再拿掉代碼 */
+const picture = (crc) => `\ue000${crc.toString(16)}\ue001${T`［圖片］`}\ue002`;
+const tidy = (s) => s.replace(/\ue000[0-9a-f]*\ue001|\ue002/g, '');
 const SKIP = new Set(['Fallback', 'del', 'moveFrom', 'rt']); // 給舊程式看的重複內容、追蹤修訂裡刪掉和移走的內容、注音
 const PAGE_NUMBER = /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES)\b/i; // 頁碼是 Word 自動算的，每次存檔都可能不一樣，不算修改
 
@@ -232,7 +235,7 @@ function readParagraphs(zip, part) {
   let into = lines; // 讀完的段落要放到哪裡：整份文件，或表格裡的某一格
   let [page, run, reading, skip] = [1, 0, '', 0];
   const add = (s) => { const p = open.at(-1); if (p && !skip && !fields.at(-1)?.auto) { p.text += s; p.page ??= page; } };
-  const showField = (f) => { if (PAGE_NUMBER.test(f?.code ?? '')) { add('［頁碼］'); f.auto = true; } };
+  const showField = (f) => { if (PAGE_NUMBER.test(f?.code ?? '')) { add(T`［頁碼］`); f.auto = true; } };
   const image = (id) => { const l = links.get(id); if (l) add(picture(zip.crc(l.part))); };
   walk(zip.read(part), {
     open(name, a) {
@@ -277,7 +280,7 @@ function readParagraphs(zip, part) {
   return lines;
 }
 
-const WORD_PARTS = [['頁首和頁尾', ['header', 'footer']], ['註腳', ['footnotes', 'endnotes']], ['註解', ['comments']]];
+const WORD_PARTS = [[() => T`頁首和頁尾`, ['header', 'footer']], [() => T`註腳`, ['footnotes', 'endnotes']], [() => T`註解`, ['comments']]];
 function readWord(buf) {
   if (!buf?.length) return [[], [], [], []]; // 從右鍵選單新增的檔案，第一次存檔之前是空的
   const { zip, main, links } = openOffice(buf);
@@ -292,7 +295,7 @@ function compareWord(before, after) {
   const [a, b] = [readWord(before), readWord(after)];
   const lines = a.flatMap((x, i) => {
     const found = compareParagraphs(x, b[i]);
-    return i && found.length ? [{ t: '#', text: WORD_PARTS[i - 1][0] }, ...found] : found;
+    return i && found.length ? [{ t: '#', text: WORD_PARTS[i - 1][0]() }, ...found] : found;
   });
   return { kind: 'doc', lines: lines.slice(0, MAX_LINES), truncated: lines.length > MAX_LINES };
 }
@@ -637,9 +640,26 @@ function compareNow(file, before, after) {
   try {
     return (WORD.test(path.extname(file)) ? compareWord : compareExcel)(before, after);
   } catch (e) {
-    const why = e.why ?? (e.code === 'ERR_BUFFER_TOO_LARGE' ? 'large' : 'broken');
+    const why = whyNot(e);
     return why === 'broken' ? null : { kind: 'binary', why };
   }
+}
+const whyNot = (e) => e.why ?? (e.code === 'ERR_BUFFER_TOO_LARGE' ? 'large' : 'broken');
+
+/**
+ * 搜尋時用的內容，一段文字或表格的一列算一項。讀不出來就是空的，不是 Office 檔案是 null。
+ * 表格的 key 相同就是沒有改過：公式算出來的結果變了不算，所以要另外看每一格（cells）。
+ */
+function readText(file, buf) {
+  const type = path.extname(file);
+  try {
+    if (WORD.test(type)) return readWord(buf).flat().map((p) => tidy(p.text));
+    if (!EXCEL.test(type)) return null;
+    return readExcel(buf).flatMap(({ name, rows }) => [name, ...order(rows).map((r) => {
+      const list = [...rows.get(r).values()];
+      return { key: list.map((c) => (isFormula(c) ? 'ƒ' : c.v)).join('\u0001'), cells: list.map((c) => c.v) };
+    })]);
+  } catch (e) { return whyNot(e) === 'broken' ? null : []; }
 }
 
 /** 大檔案要讀好幾秒，所以在另一條執行緒進行，畫面才不會停住。sides：前後兩份的 { data }，沒有檔案是 null；太大的檔案沒有 data */
@@ -647,7 +667,7 @@ function compare(file, sides) {
   if (![WORD, EXCEL].some((t) => t.test(path.extname(file)))) return null;
   if (sides.some((s) => s && !s.data)) return { kind: 'binary', why: 'large' };
   return new Promise((resolve) => {
-    const worker = new Worker(__filename, { workerData: { office: [file, ...sides.map((s) => s?.data)] }, resourceLimits: { maxOldGenerationSizeMb: 2048 } });
+    const worker = new Worker(__filename, { workerData: { office: [file, ...sides.map((s) => s?.data)], lang: [Lang.code, Lang.words] }, resourceLimits: { maxOldGenerationSizeMb: 2048 } });
     const done = (result) => { clearTimeout(timer); resolve(result); worker.terminate(); };
     const timer = setTimeout(done, TIME_LIMIT, { kind: 'binary', why: 'large' });
     worker.once('message', done);
@@ -655,8 +675,9 @@ function compare(file, sides) {
   });
 }
 if (!isMainThread && workerData?.office) {
+  Lang.use(...workerData.lang);
   const [file, ...data] = workerData.office;
   parentPort.postMessage(compareNow(file, ...data.map((d) => d && Buffer.from(d.buffer, d.byteOffset, d.byteLength))));
 }
 
-module.exports = { compare, internals: { compareNow, readWord, readExcel, common, markWords, dragged } };
+module.exports = { compare, readText, internals: { compareNow, readWord, readExcel, common, markWords, dragged } };

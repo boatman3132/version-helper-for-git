@@ -310,7 +310,7 @@ describe('完整模式：遠端', { concurrency: 4 }, () => {
     let r = await full.pull(p.dir, { identity }); assert.deepEqual([r.downloaded, r.changed], [1, true]); assert.ok(p.has('b')); assert.equal((await full.pull(p.dir, { identity })).downloaded, 0);
     await p.write('c', '1'); await p.save('我的 1'); await theirs('b', '2', '他的 2'); await assert.rejects(full.push(p.dir, {}), code('REJECTED'));
     await assert.rejects(full.pull(p.dir, { identity }), code('DIVERGED')); r = await full.pull(p.dir, { mode: 'merge', identity }); assert.equal((await subjects(p))[0], '合併 origin/main 的更新'); await full.undoMove(p.dir, r);
-    r = await full.pull(p.dir, { mode: 'rebase', identity }); assert.deepEqual((await subjects(p)).slice(0, 2), ['我的 1', '他的 2']); r = await full.push(p.dir, {}); assert.deepEqual(r, { uploaded: 1, remote: 'origin', name: 'main' });
+    r = await full.pull(p.dir, { mode: 'rebase', identity }); assert.deepEqual((await subjects(p)).slice(0, 2), ['我的 1', '他的 2']); r = await full.push(p.dir, {}); assert.deepEqual([r.uploaded, r.remote, r.name], [1, 'origin', 'main']);
     assert.equal((await git.run(bare, ['log', '-1', '--format=%s'])).stdout.trim(), '我的 1');
     await p.done();
   });

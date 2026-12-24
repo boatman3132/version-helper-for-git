@@ -8,10 +8,12 @@
 
 | 你的電腦 | 安裝檔 |
 | --- | --- |
-| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.4.0/VersionHelper-0.4.0-mac-arm64.dmg)**（183 MB） |
-| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.4.0/VersionHelper-0.4.0-win-x64.exe)**（150 MB） |
+| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.5.0/VersionHelper-0.5.0-mac-arm64.dmg)**（184 MB） |
+| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.5.0/VersionHelper-0.5.0-win-x64.exe)**（152 MB） |
 
 免費使用，也不需要另外安裝 Git。目前不支援 Intel 晶片的 Mac。
+
+畫面可以切換成 14 種語言：繁體中文、简体中文、English、日本語、한국어、Deutsch、Español、Français、Italiano、Português (Brasil)、Русский、Tiếng Việt、ไทย、Bahasa Indonesia。第一次打開時會跟著電腦的語言，之後可以在「設定」切換。
 
 **第一次使用？** 請看[圖文說明書](docs/guide.md)，從安裝開始，一步一步照著做。也可以[下載 PDF 版](https://github.com/boatman3132/version-helper-for-git/raw/main/docs/版本小幫手-使用說明書.pdf)，方便列印或傳給別人。
 
@@ -49,7 +51,8 @@
 
 1. 選擇或拖入一個資料夾，按「開始管理」。
 2. 改完檔案後，在「儲存版本」看看改了哪裡，寫一句說明，按「儲存這個版本」。第一次會問你的名字，之後可以在「設定」修改。
-3. 想回到過去時，到「歷史紀錄」選一個版本。「轉移」是先去看看當時的樣子，「恢復」是確定要用回當時的內容。
+3. 想回到過去時，到「歷史紀錄」選一個版本，按「轉移到這個版本」，先看看當時的樣子。看完可以回到最新版本；確定要用回當時的內容，再按「恢復成這個版本」。
+4. 重要的版本可以加上標籤。版本多了以後，在「歷史紀錄」搜尋就找得到：標籤、說明、檔名、日期，或是改過的內容都可以，包括 Word 和 Excel 裡的字。
 
 每個步驟的圖片，以及分支、還原和雲端備份的用法，都在[說明書](docs/guide.md)裡。
 
@@ -86,8 +89,9 @@
 | 建立、切換、改名、刪除分支 | branch / switch |
 | 合併分支、逐段選擇要保留哪一份 | merge |
 | 歷史時間軸與路線圖 | log --graph |
+| 搜尋歷史紀錄（標籤、說明、檔名、日期、改過的內容） | log --grep / -S |
 | 另存舊版檔案 | show |
-| 加標籤 | tag |
+| 加上、刪除標籤（同步時雲端也會更新） | tag / tag -d |
 | 忽略檔案 | .gitignore |
 | 雲端備份、同步、下載專案 | remote / fetch / merge / push / clone |
 
@@ -105,7 +109,7 @@
 | 抵銷這個提交 | revert |
 | 退回到這裡（三種方式） | reset --soft / --mixed / --hard |
 | 抓取、拉取、推送、強制推送 | fetch / pull / push / push --force-with-lease |
-| 多個遠端、推送標籤、刪除遠端分支 | remote / push --tags / push --delete |
+| 多個遠端、推送標籤、刪除遠端的分支和標籤 | remote / push --tags / push --delete |
 | 操作紀錄（可以找回離開分支的提交） | reflog |
 | 逐行看是誰改的、單一檔案的歷史 | blame / log |
 
@@ -135,4 +139,4 @@
 - `npm run build`：測試後同時打包 Mac 與 Windows 到 `dist/`，核對兩邊的程式一致，再執行一次自動更新（需要在 Apple 晶片的 Mac 上執行）
 - 啟動過一次後，Mac 上可以雙擊 `開啟測試版.command` 邊改邊測試，程式一有修改，App 就會自動更新並回到原本的資料夾。打開的資料夾是真的，請用練習用的資料夾
 
-`src/core` 是 Git 操作和自動更新，`src/main` 是視窗與系統功能，`src/renderer` 是畫面。`core` 和 `renderer` 裡的 `full.js` 是完整 Git 模式多出來的部分。Mac 與 Windows 共用全部程式。
+`src/core` 是 Git 操作、搜尋和自動更新，`src/main` 是視窗與系統功能，`src/renderer` 是畫面。`src/lang` 是翻譯，一種語言一個檔案，左邊是原文，右邊是翻譯，改過後用 `npm test` 檢查有沒有漏掉。`core` 和 `renderer` 裡的 `full.js` 是完整 Git 模式多出來的部分。Mac 與 Windows 共用全部程式。

@@ -148,7 +148,9 @@ async function round(seed, steps, stats, bugs) {
       () => shas.length && act('恢復', () => git.restoreVersion(dir, { sha: pick(shas), identity, loose })),
       ...(messy ? [1, 2] : [1]).map(() => () => chance(messy ? 1 : 0.4) && act('取消提交', () => git.undoCommit(dir, { loose }))),
       () => other.length && merge(pick(branches), pick(branches)), () => other.length && merge(pick(other), s.branch ?? pick(branches)),
-      () => branches.length > 3 && act('刪除分支', () => git.deleteBranch(dir, { name: pick(other), force: true }))];
+      () => branches.length > 3 && act('刪除分支', () => git.deleteBranch(dir, { name: pick(other), force: true })),
+      () => shas.length && act('加標籤', () => git.addTag(dir, { name: `標籤${i}`, sha: pick(shas), identity })),
+      async () => { if (!s.tags.length) return; const { err, out } = await act('刪除標籤', () => git.deleteTag(dir, { name: pick(s.tags).name, force: chance(0.5) })); if (!err && chance(0.5)) await act('救回標籤', () => git.undeleteTag(dir, out)); }];
     const stash = () => act('收起', () => full.stashSave(dir, { message: chance(0.5) ? `收起${i}` : '', untracked: chance(0.7), identity }));
     const unstash = () => stashes.length && act('放回', () => full.stashApply(dir, { sha: pick(stashes).sha, drop: chance(0.5), identity }));
     const rebase = () => other.length && act('重排', () => full.rebase(dir, { from: chance(0.5) ? s.branch ?? pick(branches) : pick(branches), onto: pick(other), identity }));

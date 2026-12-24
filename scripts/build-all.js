@@ -10,7 +10,8 @@ const run = (script, env = {}, note = '') => new Promise((resolve, reject) => {
   c.on('close', (code) => { console.log(`${code ? '✘' : '✔'} ${script}${note}（${Math.round((Date.now() - start) / 1000)} 秒）`); code ? reject(new Error(out.slice(-3000))) : resolve(out); });
 });
 (async () => {
-  await Promise.all([run('test'), run('test', { LIKE_WINDOWS: '1' }, '，Windows 的 Git 設定'), run('test:ui')]);
+  await Promise.all([run('test'), run('test', { LIKE_WINDOWS: '1' }, '，Windows 的 Git 設定')]);
+  await run('test:ui'); // 不和核心測試同時跑：電腦太忙的話，視窗操作會超過時間限制
   await Promise.all([run('build:mac'), run('build:win')]);
   console.log(await run('verify'));
   console.log(await run('test:update'));

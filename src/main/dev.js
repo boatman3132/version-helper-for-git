@@ -21,8 +21,12 @@ function prepare() {
 
 /** 檔案改到一半、還有語法錯誤時先不更新 */
 function broken(files) {
-  for (const f of files.filter((x) => x.endsWith('.js'))) {
-    try { new vm.Script(`(function(){${fs.readFileSync(path.join(src, f), 'utf8')}\n})`, { filename: f }); } catch (e) { return e; }
+  for (const f of files) {
+    try {
+      const text = fs.readFileSync(path.join(src, f), 'utf8');
+      if (f.endsWith('.js')) new vm.Script(`(function(){${text}\n})`, { filename: f });
+      if (f.endsWith('.json')) JSON.parse(text);
+    } catch (e) { return e; }
   }
   return null;
 }
@@ -51,7 +55,7 @@ function watch({ getWindow, getFolder, setFolder, idle }) {
     app.quit();
   };
   fs.watch(src, { recursive: true }, (_e, f) => {
-    if (!f || !/\.(js|css|html)$/.test(f)) return;
+    if (!f || !/\.(js|json|css|html)$/.test(f)) return;
     changed.add(f);
     clearTimeout(timer);
     timer = setTimeout(apply, 400);

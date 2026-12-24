@@ -3,12 +3,15 @@ const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell, nativeTheme
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const Lang = require('../core/lang');
 const git = require('../core/git');
 const full = require('../core/full');
+const { createFinder } = require('../core/search');
 const { createUpdater, SOURCE, PAGE } = require('../core/update');
 const dev = require('./dev');
 const { isWin, folderFromArgs, adoptSettings, updateDir, appBundle } = require('../core/platform');
 
+const { T } = Lang;
 dev.prepare();
 
 let win = null;
@@ -30,6 +33,18 @@ function saveSettings(patch) {
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   fs.writeFileSync(settingsFile(), JSON.stringify({ ...settings(), ...patch }, null, 2));
 }
+/** 第一次使用時，選電腦目前的語言。以前就裝好的人沒有選過，一直都是繁體中文，更新之後也不要改變 */
+function firstLang() {
+  if (!settings().lang) saveSettings({ lang: fs.existsSync(settingsFile()) ? 'zh-TW' : Lang.detect(app.getPreferredSystemLanguages()) });
+  return settings().lang;
+}
+/** 換成使用者選的語言。翻譯在 src/lang，繁體中文就是程式裡的原文，不需要翻譯 */
+function speak(lang) {
+  const code = Object.hasOwn(Lang.NAMES, lang) ? lang : 'zh-TW';
+  Lang.use(code, code === 'zh-TW' ? {} : JSON.parse(fs.readFileSync(path.join(__dirname, '../lang', `${code}.json`), 'utf8')));
+}
+const spoken = () => ({ lang: Lang.code, words: Lang.words });
+
 /** 使用者在設定中選擇的模式：simple 簡單模式（預設）、full 完整 Git 模式 */
 const isFull = () => settings().mode === 'full';
 const look = () => git.getState(need(), { full: isFull() });
@@ -43,41 +58,53 @@ const pick = async (opts) => {
 };
 const net = () => ({ signal: abort?.signal, onProgress: (n) => win?.webContents.send('progress', n) });
 const withId = (a) => ({ ...a, identity: settings().identity, trash: (p) => shell.trashItem(p) });
-const need = () => { if (!current) throw new git.FriendlyError('請先開啟一個資料夾。', 'NO_FOLDER'); return current; };
+const need = () => { if (!current) throw new git.FriendlyError(T`請先開啟一個資料夾。`, 'NO_FOLDER'); return current; };
 
 /* ── 畫面可以呼叫的動作 ── */
 const handlers = {
   boot: async () => {
     const [p, s, { updated, message }] = [pendingOpen, pendingSettings, returning];
     pendingOpen = null; pendingSettings = false; returning = {};
-    return { updated, message, update: updater.state(), settings: s, mode: isFull() ? 'full' : 'simple', recent: (settings().recent ?? []).filter((d) => fs.existsSync(d)).map((d) => ({ dir: d, name: path.basename(d) })), open: p };
+    return { ...spoken(), updated, message, update: updater.state(), settings: s, mode: isFull() ? 'full' : 'simple', recent: (settings().recent ?? []).filter((d) => fs.existsSync(d)).map((d) => ({ dir: d, name: path.basename(d) })), open: p };
   },
   setMode: async ({ mode }) => {
-    if (!['simple', 'full'].includes(mode)) throw new git.FriendlyError('請選擇要使用的模式。', 'BAD_CHOICE');
+    if (!['simple', 'full'].includes(mode)) throw new git.FriendlyError(T`請選擇要使用的模式。`, 'BAD_CHOICE');
     saveSettings({ mode });
     return { mode };
+  },
+  setLang: async ({ lang }) => {
+    if (!Object.hasOwn(Lang.NAMES, lang)) throw new git.FriendlyError(T`請選擇要使用的語言。`, 'BAD_CHOICE');
+    speak(lang);
+    saveSettings({ lang });
+    finder.stop(); // 日期的說法會不同，下次搜尋時再重新開始
+    buildMenu();
+    win?.setTitle(T`版本小幫手 for Git`);
+    return { ...spoken(), update: updater.state() };
   },
   forgetRecent: async ({ dir }) => saveSettings({ recent: (settings().recent ?? []).filter((d) => d !== dir) }),
   chooseFolder: async ({ title, button }) => pick({ message: title, title, buttonLabel: button }),
   inspect: async ({ dir }) => git.inspectFolder(dir),
   open: async ({ dir }) => {
     const info = await git.inspectFolder(dir);
-    if (!info.isRepo) throw new git.FriendlyError('這個資料夾還沒有開始管理版本。', 'NOT_REPO');
+    if (!info.isRepo) throw new git.FriendlyError(T`這個資料夾還沒有開始管理版本。`, 'NOT_REPO');
+    finder.stop();
     current = info.dir; remember(current);
     const recovered = await git.recover(current);
     return { ...(await look()), recovered };
   },
   init: async ({ dir, force }) => {
-    current = (await git.initRepo(dir, { force })).dir; remember(current);
+    const { dir: made } = await git.initRepo(dir, { force });
+    finder.stop();
+    current = made; remember(current);
     return look();
   },
-  close: async () => { current = null; },
+  close: async () => { current = null; finder.stop(); },
   state: async () => look(),
   getIdentity: async () => git.getIdentity(current, settings().identity),
   setIdentity: async ({ name, email }) => {
     const n = String(name ?? '').replace(/[<>\n]/g, '').trim();
-    if (!n) throw new git.FriendlyError('請輸入你的名字。', 'BAD_NAME');
-    if (!/[^\s.,:;'"\\]/.test(n)) throw new git.FriendlyError('名字不能只有標點符號。', 'BAD_NAME'); // Git 不接受
+    if (!n) throw new git.FriendlyError(T`請輸入你的名字。`, 'BAD_NAME');
+    if (!/[^\s.,:;'"\\]/.test(n)) throw new git.FriendlyError(T`名字不能只有標點符號。`, 'BAD_NAME'); // Git 不接受
     const identity = { name: n, email: String(email ?? '').replace(/[<>\s]/g, '') };
     saveSettings({ identity });
     return identity;
@@ -86,8 +113,8 @@ const handlers = {
   exportFile: async ({ sha, path: file, time }) => {
     const data = await git.readOldFile(need(), { sha, path: file });
     const ext = path.extname(file);
-    const name = `${path.basename(file, ext)}（${git.stamp(new Date(time * 1000))} 的版本）${ext}`;
-    const r = await dialog.showSaveDialog(win, { title: '另存舊版檔案', defaultPath: path.join(app.getPath('downloads'), name), buttonLabel: '另存' });
+    const name = T`${path.basename(file, ext)}（${git.stamp(new Date(time * 1000))} 的版本）${ext}`;
+    const r = await dialog.showSaveDialog(win, { title: T`另存舊版檔案`, defaultPath: path.join(app.getPath('downloads'), name), buttonLabel: T`另存` });
     if (r.canceled || !r.filePath) return null;
     await fsp.writeFile(r.filePath, data);
     return { file: r.filePath };
@@ -99,7 +126,7 @@ const handlers = {
     const s = await look();
     const url = (name ? s.remotes?.find((r) => r.name === name) : s.remote)?.url ?? '';
     const m = /^(?:https:\/\/|git@|ssh:\/\/git@)([^/:]+)[/:](.+?)(?:\.git)?$/.exec(url);
-    if (!m) throw new git.FriendlyError('這個雲端位置沒有網頁可以開啟。', 'NO_WEB');
+    if (!m) throw new git.FriendlyError(T`這個雲端位置沒有網頁可以開啟。`, 'NO_WEB');
     await shell.openExternal(`https://${m[1]}/${m[2]}`);
   },
   clone: async (a) => git.clone(a, net()),
@@ -108,21 +135,21 @@ const handlers = {
 };
 // 完整 Git 模式不會因為「還沒加入版本的新檔案」而擋下切換等動作（loose）
 for (const m of ['discard', 'undoCommit', 'switchBranch', 'travel', 'returnToLatest', 'createBranch', 'renameBranch', 'deleteBranch', 'undeleteBranch',
-  'previewMerge', 'getConflict', 'resolveConflict', 'getLog', 'getDiff', 'deleteTag', 'getIgnored', 'ignore', 'unignore',
+  'previewMerge', 'getConflict', 'resolveConflict', 'getLog', 'getDiff', 'deleteTag', 'undeleteTag', 'getIgnored', 'ignore', 'unignore',
   'disconnectRemote', 'getCloudBranch', 'commit', 'restoreVersion', 'merge', 'addTag', 'sync']) handlers[m] = (a) => git[m](need(), { ...withId(a), loose: isFull() }, net());
 for (const m of ['stage', 'unstage', 'moveHunk', 'commitStaged', 'discardFiles', 'stashSave', 'getStash', 'stashApply', 'stashDrop', 'stashRestore', 'continueOp', 'skipOp', 'abortOp',
   'cherryPick', 'revert', 'previewReset', 'reset', 'undoMove', 'mergeBranch', 'previewRebase', 'rebase', 'planHistory', 'editHistory', 'getReflog', 'blame',
-  'fetchRemotes', 'pull', 'push', 'pushTags', 'deleteRemoteBranch', 'addRemote', 'setRemoteUrl', 'removeRemote']) handlers[m] = (a) => full[m](need(), withId(a), net());
+  'fetchRemotes', 'pull', 'push', 'pushTags', 'dropTag', 'deleteRemoteBranch', 'addRemote', 'setRemoteUrl', 'removeRemote']) handlers[m] = (a) => full[m](need(), withId(a), net());
 
-const NETWORK = new Set(['clone', 'connectRemote', 'createOnGitHub', 'sync', 'fetchRemotes', 'pull', 'push', 'pushTags', 'deleteRemoteBranch', 'addRemote', 'setRemoteUrl']);
+const NETWORK = new Set(['clone', 'connectRemote', 'createOnGitHub', 'sync', 'fetchRemotes', 'pull', 'push', 'pushTags', 'dropTag', 'deleteRemoteBranch', 'addRemote', 'setRemoteUrl']);
 
 /** 執行畫面要求的動作，把結果或錯誤整理成畫面看得懂的樣子 */
 async function answer(e, all, name, args) {
-  if (e.sender !== win?.webContents || !Object.hasOwn(all, name)) return { ok: false, error: { message: '不支援的動作。', code: 'BAD_CALL' } };
+  if (e.sender !== win?.webContents || !Object.hasOwn(all, name)) return { ok: false, error: { message: T`不支援的動作。`, code: 'BAD_CALL' } };
   try { return { ok: true, data: await all[name](args ?? {}) }; } catch (err) {
     if (!(err instanceof git.FriendlyError)) console.error(name, err);
     else dev.log(name, err);
-    return { ok: false, error: { message: err instanceof git.FriendlyError ? err.message : '發生沒有預期到的問題，請再試一次。', code: err.code ?? 'ERROR', data: typeof err.data === 'string' ? undefined : err.data, detail: typeof err.data === 'string' ? err.data : err instanceof git.FriendlyError ? undefined : String(err.message) } };
+    return { ok: false, error: { message: err instanceof git.FriendlyError ? err.message : T`發生沒有預期到的問題，請再試一次。`, code: err.code ?? 'ERROR', data: typeof err.data === 'string' ? undefined : err.data, detail: typeof err.data === 'string' ? err.data : err instanceof git.FriendlyError ? undefined : String(err.message) } };
   }
 }
 ipcMain.handle('call', async (e, method, args) => {
@@ -136,6 +163,12 @@ ipcMain.handle('call', async (e, method, args) => {
   return job;
 });
 ipcMain.handle('cancel', () => abort?.abort());
+
+/* ── 搜尋歷史紀錄 ── */
+/** 只讀取，所以不用排隊等其他動作；邊找邊把結果傳回畫面 */
+const finder = createFinder((found) => win?.webContents.send('search', found));
+const searchActions = { find: ({ id, text }) => finder.find(need(), { id: Number(id), text: String(text ?? '') }) };
+ipcMain.handle('search', (e, args) => answer(e, searchActions, 'find', args));
 
 /* ── 更新到新版本 ── */
 /** 測試時改從這台電腦下載，不連到 GitHub */
@@ -176,13 +209,13 @@ function openFolder(dir) {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1180, height: 780, minWidth: 940, minHeight: 620, title: '版本小幫手 for Git', backgroundColor: '#f3f5f7', show: false,
+    width: 1180, height: 780, minWidth: 940, minHeight: 620, title: T`版本小幫手 for Git`, backgroundColor: '#f3f5f7', show: false,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default', trafficLightPosition: { x: 18, y: 18 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.once('ready-to-show', () => win.show());
   win.on('focus', () => win.webContents.send('focus'));
-  win.on('closed', () => { win = null; current = null; });
+  win.on('closed', () => { win = null; current = null; finder.stop(); });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   dev.attach(win);
@@ -199,14 +232,14 @@ async function openWindow() {
 
 function buildMenu() {
   const mac = process.platform === 'darwin';
-  const prefs = { label: '設定…', accelerator: 'CmdOrCtrl+,', click: () => { if (!win) { pendingSettings = true; openWindow(); } else { win.show(); win.webContents.send('menu-settings'); } } };
+  const prefs = { label: T`設定…`, accelerator: 'CmdOrCtrl+,', click: () => { if (!win) { pendingSettings = true; openWindow(); } else { win.show(); win.webContents.send('menu-settings'); } } };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(mac ? [{ label: '版本小幫手 for Git', submenu: [{ role: 'about', label: '關於 版本小幫手 for Git' }, { type: 'separator' }, prefs, { type: 'separator' }, { role: 'hide', label: '隱藏' }, { role: 'hideOthers', label: '隱藏其他' }, { type: 'separator' }, { role: 'quit', label: '結束' }] }] : []),
-    { label: '檔案', submenu: [{ label: '開啟資料夾…', accelerator: 'CmdOrCtrl+O', click: () => { if (!win) openWindow(); else win.webContents.send('menu-open'); } }, ...(mac ? [] : [prefs]), { type: 'separator' }, { role: 'close', label: '關閉視窗' }] },
-    { label: '編輯', submenu: [{ role: 'undo', label: '還原' }, { role: 'redo', label: '重做' }, { type: 'separator' }, { role: 'cut', label: '剪下' }, { role: 'copy', label: '拷貝' }, { role: 'paste', label: '貼上' }, { role: 'selectAll', label: '全選' }] },
-    { label: '顯示', submenu: [{ role: 'zoomIn', label: '放大' }, { role: 'zoomOut', label: '縮小' }, { role: 'resetZoom', label: '實際大小' }, { type: 'separator' }, { role: 'togglefullscreen', label: '全螢幕' }] },
+    ...(mac ? [{ label: T`版本小幫手 for Git`, submenu: [{ role: 'about', label: T`關於 版本小幫手 for Git` }, { type: 'separator' }, prefs, { type: 'separator' }, { role: 'hide', label: T`隱藏` }, { role: 'hideOthers', label: T`隱藏其他` }, { type: 'separator' }, { role: 'quit', label: T`結束` }] }] : []),
+    { label: T`檔案`, submenu: [{ label: T`開啟資料夾…`, accelerator: 'CmdOrCtrl+O', click: () => { if (!win) openWindow(); else win.webContents.send('menu-open'); } }, ...(mac ? [] : [prefs]), { type: 'separator' }, { role: 'close', label: T`關閉視窗` }] },
+    { label: T`編輯`, submenu: [{ role: 'undo', label: T`還原` }, { role: 'redo', label: T`重做` }, { type: 'separator' }, { role: 'cut', label: T`剪下` }, { role: 'copy', label: T`拷貝` }, { role: 'paste', label: T`貼上` }, { role: 'selectAll', label: T`全選` }, { type: 'separator' }, { label: T`搜尋歷史紀錄…`, accelerator: 'CmdOrCtrl+F', click: () => win?.webContents.send('menu-find') }] },
+    { label: T`顯示#選單`, submenu: [{ role: 'zoomIn', label: T`放大` }, { role: 'zoomOut', label: T`縮小` }, { role: 'resetZoom', label: T`實際大小` }, { type: 'separator' }, { role: 'togglefullscreen', label: T`全螢幕` }] },
     ...dev.menu(() => win, () => { saveSettings({ updates: undefined, update: undefined }); updater = newUpdater(); watchUpdates(true); }),
-    { label: '視窗', submenu: [{ role: 'minimize', label: '縮到最小' }, { role: 'zoom', label: '縮放' }] },
+    { label: T`視窗`, submenu: [{ role: 'minimize', label: T`縮到最小` }, { role: 'zoom', label: T`縮放` }] },
   ]));
 }
 
@@ -221,6 +254,7 @@ else {
   });
   app.whenReady().then(async () => {
     nativeTheme.themeSource = 'light';
+    speak(firstLang());
     if (isWin) {
       app.setAppUserModelId('tw.git-simple.app');
       if (app.isPackaged) pendingOpen ??= folderFromArgs(process.argv, fs.existsSync);

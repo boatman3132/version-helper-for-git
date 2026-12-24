@@ -10,8 +10,11 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const Lang = require('./lang');
 const { FriendlyError } = require('./git');
 const platform = require('./platform');
+
+const { T } = Lang;
 
 const REPO = 'boatman3132/version-helper-for-git';
 const SOURCE = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -30,10 +33,14 @@ function isNewer(a, b) {
   return i !== undefined && x[i] > y[i];
 }
 
+/** 發布說明的標題。先找使用者的語言；沒有的話，看得懂中文的人看中文，其他人看英文 */
+const NEWS = ['這個版本改了什麼', 'What’s new in this version'];
 /** 發布說明裡「這個版本改了什麼」的那一段，轉成純文字。t：# 小標題、- 項目、空白是一般文字 */
 function readNotes(body) {
   const lines = String(body ?? '').split(/\r?\n/);
-  const from = lines.findIndex((l) => /^##\s*這個版本改了什麼\s*$/.test(l)) + 1;
+  const same = (s) => s.replaceAll('’', "'").trim().toLowerCase();
+  const titles = [T`這個版本改了什麼`, ...(Lang.code.startsWith('zh') ? NEWS : [...NEWS].reverse())].map(same);
+  const from = titles.map((title) => lines.findIndex((l) => /^##[^#]/.test(l) && same(l.slice(2)) === title) + 1).find(Boolean);
   if (!from) return [];
   const to = lines.findIndex((l, i) => i >= from && /^##?\s/.test(l));
   const plain = (s) => s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '').trim();
@@ -48,7 +55,7 @@ function readRelease(release, current, { on = process.platform, files = FILES } 
   const a = release.assets?.find((x) => x.name === platform.updateFile(version, on) && x.state === 'uploaded');
   const sha256 = /^sha256:([0-9a-f]{64})$/.exec(a?.digest)?.[1];
   if (!sha256 || !(a.size > 0) || !String(a.browser_download_url).startsWith(files)) return null;
-  return { version, file: a.name, size: a.size, sha256, url: a.browser_download_url, notes: readNotes(release.body) };
+  return { version, file: a.name, size: a.size, sha256, url: a.browser_download_url, body: release.body };
 }
 
 /** 檔案和 GitHub 上的完全一樣 */
@@ -59,7 +66,7 @@ async function isIntact(file, { size, sha256 }) {
   return hash.digest('hex') === sha256;
 }
 
-const offline = () => new FriendlyError('下載到一半就斷線了。請檢查網路，再試一次，會從剛才的地方接著下載。', 'OFFLINE');
+const offline = () => new FriendlyError(T`下載到一半就斷線了。請檢查網路，再試一次，會從剛才的地方接著下載。`, 'OFFLINE');
 
 /** 下載並核對。中斷後再試一次，會接著下載 */
 async function download(info, dir, { fetch, signal, onProgress = () => {}, stall = STALL }) {
@@ -70,7 +77,7 @@ async function download(info, dir, { fetch, signal, onProgress = () => {}, stall
   let have = (await fsp.stat(part).catch(() => null))?.size ?? 0;
   if (have > info.size) have = 0;
   const { bavail, bsize } = await fsp.statfs(dir);
-  if (bavail * bsize < info.size * ROOM - have) throw new FriendlyError(`電腦的空間不夠。請先清出大約 ${Math.ceil((info.size * ROOM) / 1e9)} GB，再試一次。`, 'DISK');
+  if (bavail * bsize < info.size * ROOM - have) throw new FriendlyError(T`電腦的空間不夠。請先清出大約 ${Math.ceil((info.size * ROOM) / 1e9)} GB，再試一次。`, 'DISK');
   if (have < info.size) {
     const quiet = new AbortController();
     const either = AbortSignal.any([signal, quiet.signal].filter(Boolean));
@@ -102,7 +109,7 @@ async function download(info, dir, { fetch, signal, onProgress = () => {}, stall
   }
   if (!(await isIntact(part, info))) {
     await fsp.rm(part, { force: true });
-    throw new FriendlyError('下載的檔案和 GitHub 上的不一樣，為了安全沒有安裝。請再試一次。', 'BAD_FILE');
+    throw new FriendlyError(T`下載的檔案和 GitHub 上的不一樣，為了安全沒有安裝。請再試一次。`, 'BAD_FILE');
   }
   await fsp.rename(part, file);
   return file;
@@ -127,18 +134,18 @@ function createUpdater({ current, app, dir, fetch, source = () => SOURCE, settin
   /** 更新用的紀錄：ready 準備好的版本、tried 試過的版本、later 先不要、back 重新打開後要回到哪裡 */
   const record = () => settings().update ?? {};
   const note = (patch) => save({ update: { ...record(), ...patch } });
-  const view = () => ({ ...state, current, prefer: prefer() });
+  const view = () => ({ ...state, ...(info && state.version && { notes: readNotes(info.body) }), current, prefer: prefer() });
   const set = (next) => { state = next; notify(view()); };
-  const found = (more) => ({ version: info.version, size: info.size, notes: info.notes, ...more });
+  const found = (more) => ({ version: info.version, size: info.size, ...more });
   const offer = (ask = false) => set(info ? found({ status: 'found', ask, blocked: record().tried === info.version ? 'failed' : real ? platform.cannotUpdate(app, path.dirname(dir)) : null }) : { status: 'none' });
 
   async function look() {
     let res;
     const from = source();
     try { res = await fetch(from, { signal: AbortSignal.timeout(15e3), headers: { ...NAME, Accept: 'application/vnd.github+json' }, credentials: 'omit', cache: 'no-store' }); }
-    catch { throw new FriendlyError('連不上 GitHub，沒辦法檢查有沒有新版本。請檢查網路，再試一次。', 'OFFLINE'); }
+    catch { throw new FriendlyError(T`連不上 GitHub，沒辦法檢查有沒有新版本。請檢查網路，再試一次。`, 'OFFLINE'); }
     const release = res.ok ? await res.json().catch(() => null) : null;
-    if (!release?.tag_name && res.status !== 404) throw new FriendlyError('GitHub 現在沒有回應，請過一陣子再試一次。', 'BUSY');
+    if (!release?.tag_name && res.status !== 404) throw new FriendlyError(T`GitHub 現在沒有回應，請過一陣子再試一次。`, 'BUSY');
     checked = Date.now();
     if (['downloading', 'ready'].includes(state.status)) return;
     info = readRelease(release, current, { files: from === SOURCE ? FILES : new URL('/', from).href });
@@ -162,7 +169,7 @@ function createUpdater({ current, app, dir, fetch, source = () => SOURCE, settin
       set(found({ status: 'ready', ask: !quiet }));
     } catch (e) {
       if (signal.aborted || quiet) return offer(); // 自動更新沒有下載完的話，下次檢查時再繼續
-      const message = e instanceof FriendlyError ? e.message : e.code === 'OLD_SYSTEM' ? `新版本需要 ${e.message} 以上，這台電腦的系統比較舊，沒辦法更新。現在的版本可以繼續使用。` : `新版本沒有準備好（${e.code ?? e.message}）。請再試一次。`;
+      const message = e instanceof FriendlyError ? e.message : e.code === 'OLD_SYSTEM' ? T`新版本需要 ${e.message} 以上，這台電腦的系統比較舊，沒辦法更新。現在的版本可以繼續使用。` : T`新版本沒有準備好（${e.code ?? e.message}）。請再試一次。`;
       set(found({ status: 'failed', message }));
     }
   }
@@ -175,12 +182,12 @@ function createUpdater({ current, app, dir, fetch, source = () => SOURCE, settin
     const { ready } = record();
     note({ ready: undefined, tried: real ? ready?.version : undefined, back }); // 先記下已經試過這個版本：萬一沒有換成功，下次打開才不會一直重試
     try {
-      if (!ready || !(await isIntact(path.join(dir, ready.file), ready))) throw new FriendlyError('準備好的新版本不見了，請再下載一次。', 'BAD_FILE');
+      if (!ready || !(await isIntact(path.join(dir, ready.file), ready))) throw new FriendlyError(T`準備好的新版本不見了，請再下載一次。`, 'BAD_FILE');
       if (real) await platform.installUpdate(path.join(dir, ready.file), dir, { app, args });
     } catch (e) {
       note({ back: undefined, ...(e.code === 'BAD_FILE' && { tried: undefined }) });
       offer();
-      throw e instanceof FriendlyError ? e : new FriendlyError('這台電腦沒有讓 App 自動更新。請到下載頁下載新版，安裝一次就好。', 'BLOCKED', String(e.message));
+      throw e instanceof FriendlyError ? e : new FriendlyError(T`這台電腦沒有讓 App 自動更新。請到下載頁下載新版，安裝一次就好。`, 'BLOCKED', String(e.message));
     }
   }
 
@@ -194,7 +201,7 @@ function createUpdater({ current, app, dir, fetch, source = () => SOURCE, settin
     /** 已經問過了，重新整理畫面時不用再問 */
     asked() { state.ask = false; },
     async setPrefer(value) {
-      if (!['ask', 'auto', 'off'].includes(value)) throw new FriendlyError('請選擇有新版本時要怎麼做。', 'BAD_CHOICE');
+      if (!['ask', 'auto', 'off'].includes(value)) throw new FriendlyError(T`請選擇有新版本時要怎麼做。`, 'BAD_CHOICE');
       save({ updates: value });
       if (value === 'off') {
         info = null;

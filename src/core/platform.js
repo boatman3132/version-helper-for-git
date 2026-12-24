@@ -6,8 +6,10 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const exec = require('node:util').promisify(execFile);
 
+const { T } = require('./lang');
+
 const isWin = process.platform === 'win32';
-const TRASH = isWin ? '資源回收筒' : '垃圾桶';
+const trashName = () => (isWin ? T`資源回收筒` : T`垃圾桶`);
 
 /** 整台電腦或系統用的資料夾，不適合管理版本 */
 function isSystemFolder(dir, home, platform = process.platform) {
@@ -75,12 +77,12 @@ async function prepareUpdate(file, dir, version) {
   await exec('/usr/bin/ditto', ['-xk', file, out]);
   const next = await newApp(dir);
   const read = async (key, from) => (await exec('/usr/bin/plutil', ['-extract', key, 'raw', path.join(from, 'Contents/Info.plist')])).stdout.trim();
-  if (await read('CFBundleShortVersionString', next) !== version || await read('CFBundleIdentifier', next) !== 'tw.git-simple.app') throw new Error('不是正確的新版本');
+  if (await read('CFBundleShortVersionString', next) !== version || await read('CFBundleIdentifier', next) !== 'tw.git-simple.app') throw new Error(T`不是正確的新版本`);
   const [need, have] = [await read('LSMinimumSystemVersion', next), (await exec('/usr/bin/sw_vers', ['-productVersion'])).stdout.trim()].map((v) => v.split('.').map(Number));
   if (have[0] < need[0] || (have[0] === need[0] && (have[1] ?? 0) < (need[1] ?? 0))) throw Object.assign(new Error(`macOS ${need.join('.')}`), { code: 'OLD_SYSTEM' });
   await verify(next);
 }
-const newApp = async (dir) => path.join(dir, 'new', (await fsp.readdir(path.join(dir, 'new'))).find((f) => f.endsWith('.app')) ?? '沒有 App');
+const newApp = async (dir) => path.join(dir, 'new', (await fsp.readdir(path.join(dir, 'new'))).find((f) => f.endsWith('.app')) ?? T`沒有 App`);
 const verify = (app) => exec('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
 
 /** 換上新版，並在目前的 App 關閉後打開新版 */
@@ -102,4 +104,4 @@ const start = (file, args, options) => new Promise((resolve, reject) => {
   child.once('spawn', () => { child.unref(); resolve(); });
 });
 
-module.exports = { isWin, TRASH, isSystemFolder, folderFromArgs, isReservedName, adoptSettings, updateFile, updateDir, remove, appBundle, cannotUpdate, prepareUpdate, installUpdate };
+module.exports = { isWin, trashName, isSystemFolder, folderFromArgs, isReservedName, adoptSettings, updateFile, updateDir, remove, appBundle, cannotUpdate, prepareUpdate, installUpdate };

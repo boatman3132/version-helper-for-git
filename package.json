@@ -1,7 +1,7 @@
 {
   "name": "version-helper-for-git",
   "productName": "版本小幫手 for Git",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "給完全不懂程式的人使用的版本管理工具，全部用滑鼠操作",
   "author": "boatman3132",
   "license": "MIT",
@@ -41,7 +41,19 @@
     "npmRebuild": false,
     "electronLanguages": [
       "zh_TW",
-      "en"
+      "zh_CN",
+      "en",
+      "ja",
+      "ko",
+      "de",
+      "es",
+      "fr",
+      "it",
+      "pt_BR",
+      "ru",
+      "vi",
+      "th",
+      "id"
     ],
     "files": [
       "src/**/*",
@@ -121,7 +133,20 @@
       "include": "build/installer.nsh",
       "unicode": true,
       "installerLanguages": [
-        "zh_TW"
+        "en_US",
+        "zh_TW",
+        "zh_CN",
+        "ja_JP",
+        "ko_KR",
+        "de_DE",
+        "es_ES",
+        "fr_FR",
+        "it_IT",
+        "pt_BR",
+        "ru_RU",
+        "vi_VN",
+        "th_TH",
+        "id_ID"
       ],
       "language": "1028",
       "shortcutName": "版本小幫手 for Git",
