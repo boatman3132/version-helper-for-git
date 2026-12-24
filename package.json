@@ -1,7 +1,7 @@
 {
   "name": "version-helper-for-git",
   "productName": "版本小幫手 for Git",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "給完全不懂程式的人使用的版本管理工具，全部用滑鼠操作",
   "author": "boatman3132",
   "license": "MIT",
@@ -17,6 +17,7 @@
     "test": "node --test \"test/*.test.js\"",
     "test:ui": "node test/ui.e2e.js",
     "test:random": "node test/random.js",
+    "test:update": "node test/update.e2e.js",
     "build:mac": "electron-builder --mac --arm64",
     "dev": "GIT_SIMPLE_DEV=1 electron .",
     "build:win": "node scripts/fetch-git.js win32-x64 && electron-builder --win --x64",
@@ -65,12 +66,13 @@
       "icon": "build/icon.png",
       "category": "public.app-category.productivity",
       "target": [
-        "dmg"
+        "dmg",
+        "zip"
       ],
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "artifactName": "VersionHelper-${version}-mac-${arch}.${ext}",
+      "artifactName": "VersionHelper-${version}-mac-update.${ext}",
       "extendInfo": {
         "CFBundleDocumentTypes": [
           {
@@ -91,7 +93,8 @@
       ]
     },
     "dmg": {
-      "title": "版本小幫手 for Git"
+      "title": "版本小幫手 for Git",
+      "artifactName": "VersionHelper-${version}-mac-${arch}.${ext}"
     },
     "win": {
       "icon": "build/icon.png",

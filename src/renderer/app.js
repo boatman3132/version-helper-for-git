@@ -17,11 +17,9 @@ resetUi();
 
 /* ───────────── 與主程式溝通 ───────────── */
 
-async function call(method, args) {
-  const r = await api.call(method, args);
-  if (r.ok) return r.data;
-  throw Object.assign(new Error(r.error.message), r.error);
-}
+const unwrap = (r) => { if (r.ok) return r.data; throw Object.assign(new Error(r.error.message), r.error); };
+const call = async (method, args) => unwrap(await api.call(method, args));
+const callUpdate = async (action, args) => unwrap(await api.update(action, args));
 
 function setBusy(label, network) {
   busy = !!label;
@@ -173,9 +171,14 @@ async function welcome() {
   const b = await call('boot');
   mode = b.mode;
   recent = b.recent;
+  fresh = b.update;
   render();
-  if (b.open) openFolder(b.open);
-  else if (b.settings) openSettings();
+  if (b.updated) toast(`已更新到 ${b.updated} 版`);
+  if (b.open) {
+    await openFolder(b.open);
+    if (repo && b.message) { ui.message = b.message; render(); } // 更新前打到一半的說明
+  } else if (b.settings) openSettings();
+  setInterval(askUpdate, 300);
 }
 
 /* ───────────── 更新狀態 ───────────── */
@@ -193,7 +196,8 @@ async function refresh(quiet = false) {
     if (['NO_FOLDER', 'OWNER'].includes(e.code)) { await welcome(); await showError(e); }
   }
 }
-const idle = () => repo && !busy && !document.querySelector('dialog, .menu');
+const free = () => !busy && !document.querySelector('dialog, .menu');
+const idle = () => repo && free();
 setInterval(() => { if (idle() && document.hasFocus()) refresh(true); }, 2500);
 api.on('focus', () => { if (idle()) refresh(true); });
 api.on('open-folder', (dir) => openFolder(dir));
@@ -208,6 +212,103 @@ addEventListener('drop', (e) => {
   if (f) openFolder(api.pathOf(f));
 });
 
+/* ───────────── 更新到新版本 ───────────── */
+
+let fresh = { status: 'none' }; // 有沒有新版本，由主程式通知
+const freshText = () => ({ found: `有新版本 ${fresh.version}`, downloading: fresh.percent < 100 ? `正在下載新版 ${fresh.percent}%` : '正在準備新版本', ready: '新版本準備好了', failed: '更新沒有完成' })[fresh.status];
+
+/** 有新版本時的提示：在左下角，開始畫面則是在「設定」旁邊 */
+function updateNotice() {
+  const text = freshText();
+  if (!text) return '';
+  return repo ? h('button.nav.update', { type: 'button', id: 'update', onclick: openUpdate }, icon('pull', 19), h('span.nav-text', text)) : button(text, openUpdate, { ico: 'pull', id: 'update' });
+}
+api.on('update', (next) => {
+  const same = next.status === fresh.status;
+  fresh = next;
+  const text = same && document.querySelector('#update > span:last-child');
+  if (text) text.textContent = freshText(); else document.getElementById('update-slot')?.replaceChildren(updateNotice());
+});
+
+let touched = 0; // 上一次動滑鼠或鍵盤的時間
+for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(e, () => { touched = Date.now(); }, { capture: true, passive: true });
+/** 打開 App 時有新版本，就主動詢問。使用者正在做別的事的話，等停下來再問，才不會打斷，或剛好按到突然出現的按鈕 */
+function askUpdate() {
+  if (!fresh.ask || Date.now() - touched < 1500 || !free() || repo?.op) return;
+  const typing = document.activeElement?.selectionStart != null && document.activeElement.value;
+  if (!typing) openUpdate();
+}
+
+const CANNOT_UPDATE = {
+  moved: '這個 App 不是從「應用程式」打開的，所以沒辦法自動更新。請到下載頁下載新版，打開後拖到「應用程式」，之後都從那裡打開。',
+  permission: '這個電腦帳號沒有權限更換 App，所以沒辦法自動更新。請到下載頁下載新版，或請管理這台電腦的人幫忙安裝。',
+  failed: '上次自動更新沒有成功。請到下載頁下載新版，安裝一次就好。',
+};
+const NOT_NOW = { label: '先不要', cancel: true, value: null };
+
+async function openUpdate() {
+  if (!free()) return;
+  const u = fresh;
+  fresh = { ...fresh, ask: false };
+  callUpdate('asked');
+  const notes = u.notes?.length > 0 && h('details.notes', h('summary', '這個版本改了什麼'), u.notes.map((n) => h({ '#': 'h3', '-': 'p.item' }[n.t] ?? 'p', n.text)));
+  if (u.status === 'found' && u.blocked) {
+    const go = await ask({ title: `有新版本 ${u.version}`, text: [`你現在用的是 ${u.current} 版。`, CANNOT_UPDATE[u.blocked]], body: notes, actions: [NOT_NOW, { label: '打開下載頁', primary: true, value: true }] });
+    await callUpdate(go ? 'page' : 'later');
+  } else if (u.status === 'found') {
+    const always = h('input', { type: 'checkbox' });
+    const go = await ask({
+      title: `有新版本 ${u.version}`,
+      text: [`你現在用的是 ${u.current} 版。要讓 App 自動更新嗎？`, `會下載大約 ${Math.ceil(u.size / 1e6)} MB，下載時可以繼續使用。你的檔案、版本紀錄和設定都不會改變。`],
+      body: [notes, u.prefer !== 'auto' && h('label.check', always, '以後有新版本時自動更新，不用再問我')],
+      actions: [NOT_NOW, { label: '更新', primary: true, value: true }],
+    });
+    await callUpdate(go ? 'accept' : 'later', { always: always.checked });
+  } else if (u.status === 'downloading') {
+    const stop = await ask({ title: `正在下載新版本 ${u.version}`, text: '下載時可以繼續使用，好了會通知你。', actions: [{ label: '取消下載', value: true }, { label: '繼續下載', primary: true, cancel: true, value: null }] });
+    if (stop) await callUpdate('cancel');
+  } else if (u.status === 'failed') {
+    if (await ask({ title: '更新沒有完成', text: u.message, actions: [NOT_NOW, { label: '再試一次', primary: true, value: true }] })) await callUpdate('accept');
+  } else if (u.status === 'ready') {
+    const go = await ask({ title: `新版本 ${u.version} 準備好了`, text: 'App 會關閉，換成新版後再自動打開，通常不到一分鐘。', body: notes, actions: [{ label: '下次打開時再更新', cancel: true, value: null }, { label: '重新開啟並更新', primary: true, value: true }] });
+    if (!go) return;
+    setBusy('正在換上新版本…');
+    try { await callUpdate('install', { message: ui.amend ? '' : ui.message }); } catch (e) {
+      setBusy(null);
+      fresh = await callUpdate('state');
+      render();
+      if (fresh.blocked) openUpdate(); else showError(e);
+    }
+  }
+}
+
+const PREFER = { ask: ['先問我要不要更新', '有新版本時會先問你'], auto: ['自動更新', '有新版本時會自動更新'], off: ['不要檢查', '不會再檢查有沒有新版本'] };
+/** 設定裡的「更新」 */
+function updateFields() {
+  const says = h('span', `目前是 ${fresh.current} 版`);
+  const check = button('檢查更新', async () => {
+    if (freshText()) { check.closest('dialog').dispatchEvent(new Event('cancel', { cancelable: true })); return openUpdate(); }
+    check.disabled = true;
+    says.textContent = '正在檢查…';
+    try {
+      fresh = await callUpdate('check');
+      says.textContent = freshText() ?? `${fresh.current} 已經是最新的版本`;
+      if (freshText()) check.querySelector('span').textContent = '看看新版本';
+    } catch (e) { says.textContent = e.message; }
+    check.disabled = false;
+  });
+  if (freshText()) { says.textContent += `，${freshText()}`; check.querySelector('span').textContent = '看看新版本'; }
+  const pick = h('select.input', { id: 'prefer' }, Object.entries(PREFER).map(([value, [text]]) => h('option', { value, selected: value === fresh.prefer }, text)));
+  return {
+    el: h('div', h('div.setting', says, check), h('div.setting', h('label', { for: 'prefer' }, '有新版本時'), pick), h('p.hint', '每天會到 GitHub 查有沒有新版本，只讀取版本資訊，不會送出你的資料。')),
+    async save() {
+      if (pick.value === fresh.prefer) return null;
+      await callUpdate('setPrefer', { value: pick.value });
+      return PREFER[pick.value][1];
+    },
+  };
+}
+
 /* ───────────── 設定 ───────────── */
 
 const MODES = { simple: '簡單模式', full: '完整 Git 模式' };
@@ -220,6 +321,8 @@ async function openSettings() {
   if (blocked()) return; // 等待的時候，可能已經打開了別的視窗
   const who = whoFields(id.usual, '你的名字');
   const own = [id.project.name && `名字「${id.project.name}」`, id.project.email && `電子郵件「${id.project.email}」`].filter(Boolean).join('和');
+  const news = [];
+  const update = updateFields();
   let [choice, saved] = [mode, null];
   const parts = (...list) => h('span.radio-more', list.map(([t, git]) => h('span.chip', t, git && h('span.term', git))));
   const ok = await ask({
@@ -230,14 +333,14 @@ async function openSettings() {
       h('h3', '使用模式'), radioCards('mode', [
       { value: 'simple', title: MODES.simple, text: '只留下最常用的功能，不需要懂 Git 也能用。', more: parts(['儲存版本'], ['回到過去'], ['分支與合併'], ['雲端備份']) },
       { value: 'full', title: MODES.full, text: '給熟悉 Git 的人。包含簡單模式的全部功能，再加上：', more: parts(['暫存區', 'Stage'], ['修改提交', 'Amend'], ['暫時收起', 'Stash'], ['重排', 'Rebase'], ['套用', 'Cherry-pick'], ['抵銷', 'Revert'], ['退回', 'Reset'], ['操作紀錄', 'Reflog'], ['抓取、拉取、推送', 'Fetch / Pull / Push'], ['逐行追溯', 'Blame']) },
-    ], mode, (v) => { choice = v; }), h('p.hint', '兩種模式用的是同一份紀錄，隨時可以切換，不會影響你的檔案。')),
-    actions: [CANCEL, { label: '套用', primary: true, run: async () => { if (who.changed()) saved = await who.save(); await call('setMode', { mode: choice }); } }],
+    ], mode, (v) => { choice = v; }), h('p.hint', '兩種模式用的是同一份紀錄，隨時可以切換，不會影響你的檔案。'),
+      h('h3', '更新'), update.el),
+    actions: [CANCEL, { label: '套用', primary: true, run: async () => { if (who.changed()) saved = await who.save(); await call('setMode', { mode: choice }); const told = await update.save(); if (told) news.push(told); } }],
   });
   if (!ok) return;
-  const news = [];
   if (choice !== mode) {
     if (repo) await refresh(); else { useMode(choice); render(); }
-    news.push(`已切換到${MODES[mode]}`);
+    news.unshift(`已切換到${MODES[mode]}`);
   }
   if (saved) news.push(saved.name === id.usual.name ? '電子郵件已更新' : `名字已改成「${saved.name}」`);
   if (news.length) toast(news.join('，'));
@@ -341,7 +444,7 @@ function welcomePage() {
       h('h1', '選一個資料夾，開始管理版本'),
       h('p.lead', '儲存每一個階段的成果，隨時回到過去，也能另開分支放心嘗試。'),
       h('button.drop', { type: 'button', onclick: () => openFolder() }, icon('folder', 34), h('strong', '選擇資料夾'), h('span', '也可以直接把資料夾拖進來')),
-      h('div.row', button('從雲端下載專案', cloneRepo, { ico: 'cloud', git: 'Clone', kind: 'quiet' }), button('設定', openSettings, { ico: 'gear', kind: 'quiet', id: 'settings' })),
+      h('div.row', button('從雲端下載專案', cloneRepo, { ico: 'cloud', git: 'Clone', kind: 'quiet' }), button('設定', openSettings, { ico: 'gear', kind: 'quiet', id: 'settings' }), h('div', { id: 'update-slot' }, updateNotice())),
       recent.length > 0 && h('section.recent', h('h2', '最近開啟'), recent.map((r) => h('div.recent-row',
         h('button', { type: 'button', onclick: () => openFolder(r.dir) }, icon('folder'), h('strong', r.name), h('span.path', r.dir)),
         h('button.icon-btn', { type: 'button', 'aria-label': `從清單移除 ${r.name}`, title: '從清單移除（不會刪除檔案）', onclick: async () => { await call('forgetRecent', { dir: r.dir }); recent = recent.filter((x) => x !== r); render(); } }, icon('x', 15)))))));
@@ -369,6 +472,7 @@ function shell() {
       h('nav', nav.map(([id, ico, label, git, badge]) => h('button.nav', { type: 'button', id: `nav-${id}`, class: ui.page === id ? 'on' : '', 'aria-current': ui.page === id ? 'page' : null, disabled: !!repo.op, onclick: () => go(id) },
         icon(ico, 19), h('span.nav-text', h('span', label), h('span.term', git)), badge && h('span.badge', badge)))),
       h('span.grow'),
+      h('div', { id: 'update-slot' }, updateNotice()),
       h('button.nav.settings', { type: 'button', id: 'settings', onclick: openSettings }, icon('gear', 19), h('span.nav-text', h('span', '設定'), h('span.term', MODES[mode])))),
     h('div.main',
       h('header.top',
@@ -467,18 +571,62 @@ async function loadDiff(c, side) {
   render();
 }
 
+/** 看不到改了哪裡的原因 */
+const NO_PREVIEW = {
+  locked: ['這個檔案有密碼保護', '所以看不到裡面改了哪裡。'],
+  old: ['舊格式的檔案看不到改了哪裡', '用 Word 或 Excel 另存成新格式（.docx 或 .xlsx），之後的修改就能在這裡看到。'],
+  large: ['這個檔案的內容太多', '沒辦法在這裡顯示改了哪裡。'],
+};
+/** 一段文字，改過的部分加上底色 */
+const marked = (text, marks) => (marks ? marks.map(([s, on]) => (on ? h('mark', s) : s)) : text || ' ');
+const TONE = { '+': 'add', '-': 'del' };
+
+/** Excel：改過的格子，排成和 Excel 一樣的表格 */
+function sheetView(s, { before, after }) {
+  const n = s.count;
+  const what = s.t !== ' ' ? [before != null && after != null && (s.t === '+' ? '這張工作表是新增的' : '這張工作表刪除了'), !s.rows.length && '裡面沒有內容'] : [s.was && `原本的名稱是「${s.was}」`,
+    n.cells && `改了 ${n.cells} 格`, n.added && `新增 ${n.added} 列`, n.deleted && `刪除 ${n.deleted} 列`, n.colsAdded && `新增 ${n.colsAdded} 欄`, n.colsDeleted && `刪除 ${n.colsDeleted} 欄`,
+    n.moved && `${n.moved} 列換了位置`, n.results && `${n.results} 列的公式結果跟著改變`];
+  const cell = (c, row, col) => {
+    if (!c) return h('td', { class: TONE[col.t] ?? '' });
+    if (c.was === undefined) return h('td', { class: TONE[c.t] ?? '' }, c.v);
+    const [was, now] = c.marks ?? [];
+    return h('td', { class: c.t === '~' ? 'result' : 'edited', title: `${col.name}${row.n}` }, c.was === c.v ? c.v : [c.was && h('del', { class: was ? 'marked' : '' }, marked(c.was, was)), c.v && h('ins', { class: now ? 'marked' : '' }, marked(c.v, now))],
+      c.f && h('small', `公式 ${c.f.map((f) => (f ? `=${f}` : '沒有公式')).join(' → ')}`));
+  };
+  return h('section.sheet', h('h3', `工作表「${s.name}」`, h('span.hint', what.filter(Boolean).join('，'))),
+    s.rows.length > 0 && h('div.sheet-table', h('table', h('thead', h('tr', h('th'), s.cols.map((c) => h('th', { scope: 'col', class: TONE[c.t] ?? '' }, c.name)))),
+      h('tbody', s.rows.map((r) => h('tr', { class: TONE[r.t] ?? '' }, h('th', { scope: 'row' }, r.n, r.from && h('small', `原第 ${r.from} 列`)), r.cells.map((c, i) => cell(c, r, s.cols[i]))))))),
+    (s.more > 0 || s.hidden > 0) && h('p.hint', [s.more > 0 && `另外還有 ${s.more} 列沒有列出來。`, s.hidden > 0 && `沒有改到的 ${s.hidden} 欄沒有列出來。`].filter(Boolean).join('')));
+}
+
 /** tool：在每一段的開頭放一個按鈕（完整 Git 模式用來逐段暫存） */
 function diffView(d, tool) {
   if (d.kind === 'error') return empty('無法顯示內容', d.message);
   if (d.kind === 'image') {
     return h('div.images', [['修改前', d.beforeImage, d.before], ['修改後', d.afterImage, d.after]].filter((x) => x[2] != null).map(([t, src, size]) => h('figure', h('figcaption', t, h('span.hint', sizeText(size))), src ? h('img', { src, alt: t }) : h('p.hint', '圖片太大，無法預覽'))));
   }
+  const whole = '檔案一樣會完整存進版本，之後可以隨時取回。';
   if (d.kind === 'binary') {
-    return empty('這種檔案無法在這裡預覽', '檔案一樣會完整存進版本，之後可以隨時取回。', h('p.last', [d.before != null && `修改前 ${sizeText(d.before)}`, d.after != null && `修改後 ${sizeText(d.after)}`].filter(Boolean).join('，')));
+    const [title, why = ''] = NO_PREVIEW[d.why] ?? ['這種檔案無法在這裡預覽'];
+    return empty(title, why + whole, h('p.last', [d.before != null && `修改前 ${sizeText(d.before)}`, d.after != null && `修改後 ${sizeText(d.after)}`].filter(Boolean).join('，')));
+  }
+  const legend = h('div.legend', h('span.add', '新增的內容'), h('span.del', '刪除的內容'));
+  if (d.kind === 'sheets') {
+    if (!d.sheets.length) return empty('格子裡的內容沒有改變', `可能只改了格式或圖表，或只是重新存檔。${whole}`);
+    if (d.sheets.some((s) => s.rows.some((r) => r.cells.some((c) => c?.t === '~')))) legend.append(h('span.calc', '公式的結果跟著變'));
+    return h('div.diff', legend, d.sheets.map((s) => sheetView(s, d)));
+  }
+  if (d.kind === 'doc') {
+    if (!d.lines.length) return d.before && d.after ? empty('文字沒有改變', `可能只改了格式，例如字型、顏色、排版，或只是重新存檔。${whole}`) : empty('這個檔案裡沒有文字', whole);
+    return h('div.diff', legend, d.lines.map((l, i) => l.t === '#' ? h('h3.part', l.text)
+      : l.t === '@' ? (l.page || (i > 0 && d.lines[i - 1].t !== '#')) && h('div.gap', l.page ? `大約在第 ${l.page} 頁` : '⋯')
+        : h('div.ln', { class: `${TONE[l.t] ?? ''} ${l.marks ? 'marked' : ''}` }, h('i', { '+': '＋', '-': '－' }[l.t]), h('span', marked(l.text, l.marks)))),
+    d.truncated && h('p.hint', '內容很長，只顯示前面的部分。'));
   }
   if (!d.lines.length) return empty(d.after === 0 ? '這是一個空白檔案' : '文字內容沒有改變', null);
-  return h('div.diff', h('div.legend', h('span.add', '新增的內容'), h('span.del', '刪除的內容')),
-    d.lines.map((l, i) => l.t === '@' ? (tool && l.hunk ? h('div.gap.hunk', h('span', `從第 ${l.line} 行開始`), tool(l.hunk)) : (i > 0 || l.line > 1) && h('div.gap', `從第 ${l.line} 行開始`)) : h('div.ln', { class: { '+': 'add', '-': 'del' }[l.t] ?? '' }, h('i', l.n), h('span', l.text || ' '))),
+  return h('div.diff', legend,
+    d.lines.map((l, i) => l.t === '@' ? (tool && l.hunk ? h('div.gap.hunk', h('span', `從第 ${l.line} 行開始`), tool(l.hunk)) : (i > 0 || l.line > 1) && h('div.gap', `從第 ${l.line} 行開始`)) : h('div.ln', { class: TONE[l.t] ?? '' }, h('i', l.n), h('span', l.text || ' '))),
     d.truncated && h('p.hint', '內容很長，只顯示前面的部分。'));
 }
 

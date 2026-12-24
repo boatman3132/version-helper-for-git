@@ -8,8 +8,8 @@
 
 | 你的電腦 | 安裝檔 |
 | --- | --- |
-| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.3.1/VersionHelper-0.3.1-mac-arm64.dmg)**（183 MB） |
-| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.3.1/VersionHelper-0.3.1-win-x64.exe)**（150 MB） |
+| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.4.0/VersionHelper-0.4.0-mac-arm64.dmg)**（183 MB） |
+| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.4.0/VersionHelper-0.4.0-win-x64.exe)**（150 MB） |
 
 免費使用，也不需要另外安裝 Git。目前不支援 Intel 晶片的 Mac。
 
@@ -41,19 +41,25 @@
 
 ### 更新
 
-下載新的安裝檔再安裝一次，就會取代舊版。設定和專案都會保留。
+有新版本時，App 會在打開時問你要不要更新。按「更新」就會自動下載並換成新版，專案和設定都會保留。也可以選擇以後都自動更新，或是在「設定」裡改成不要檢查。
+
+0.3.1 和更早的版本還沒有這個功能，請下載新的安裝檔，再安裝一次。
 
 ## 開始使用
 
 1. 選擇或拖入一個資料夾，按「開始管理」。
-2. 改完檔案後，在「儲存版本」寫下這次改了什麼，按「儲存這個版本」。第一次會問你的名字，之後可以在「設定」修改。
+2. 改完檔案後，在「儲存版本」看看改了哪裡，寫一句說明，按「儲存這個版本」。第一次會問你的名字，之後可以在「設定」修改。
 3. 想回到過去時，到「歷史紀錄」選一個版本。「轉移」是先去看看當時的樣子，「恢復」是確定要用回當時的內容。
 
 每個步驟的圖片，以及分支、還原和雲端備份的用法，都在[說明書](docs/guide.md)裡。
 
 ![儲存版本：左邊是改過的檔案，右邊是改了哪些內容](docs/save.png)
 
-你的檔案都留在自己的電腦裡，App 不會蒐集任何資料。只有你自己設定「雲端備份」時，內容才會上傳到你指定的地方。
+文字檔、圖片、Word（.docx）和 Excel（.xlsx）都能直接看到改了哪裡。Word 會標出改過的字，Excel 會標出哪一格從什麼改成什麼：
+
+<img src="docs/guide/excel.png" width="464" alt="預算.xlsx 改過的地方：住宿的單價從 3,600 改成 3,200，並多了保險這一列">
+
+你的檔案都留在自己的電腦裡，App 不會蒐集任何資料。只有你自己設定「雲端備份」時，內容才會上傳到你指定的地方。App 會到 GitHub 查有沒有新版本，只讀取版本資訊，可以在「設定」關掉。
 
 ## 兩種模式
 
@@ -62,7 +68,7 @@
 - **簡單模式**（預設）：只有最常用的功能，不需要懂 Git。
 - **完整 Git 模式**：包含簡單模式的全部功能，再加上暫存區、暫時收起、重排等進階功能，一樣全部用滑鼠操作。
 
-![設定：修改名字，選擇簡單模式或完整 Git 模式](docs/modes.png)
+![設定：修改名字，選擇簡單模式或完整 Git 模式，以及有新版本時要怎麼更新](docs/modes.png)
 
 <details>
 <summary>功能對照表（附 Git 原詞）</summary>
@@ -125,7 +131,8 @@
 - `npm run test:random`：隨機修改檔案和按各種功能，檢查內容不會消失、動作不會卡住
 - `npm run docs`：照著說明書操作真正的視窗，重新拍下 README 和說明書的畫面，並產生 PDF（需要 Mac）
 - 前面三種測試加上 `LIKE_WINDOWS=1`，會改用 Windows 內建 Git 的預設值
-- `npm run build`：測試後同時打包 Mac 與 Windows 到 `dist/`，並核對兩邊的程式一致（需要在 Apple 晶片的 Mac 上執行）
+- `npm run test:update`：用打包好的 Mac App 真的自動更新一次（要先打包）
+- `npm run build`：測試後同時打包 Mac 與 Windows 到 `dist/`，核對兩邊的程式一致，再執行一次自動更新（需要在 Apple 晶片的 Mac 上執行）
 - 啟動過一次後，Mac 上可以雙擊 `開啟測試版.command` 邊改邊測試，程式一有修改，App 就會自動更新並回到原本的資料夾。打開的資料夾是真的，請用練習用的資料夾
 
-`src/core` 是 Git 操作，`src/main` 是視窗與系統功能，`src/renderer` 是畫面。`core` 和 `renderer` 裡的 `full.js` 是完整 Git 模式多出來的部分。Mac 與 Windows 共用全部程式。
+`src/core` 是 Git 操作和自動更新，`src/main` 是視窗與系統功能，`src/renderer` 是畫面。`core` 和 `renderer` 裡的 `full.js` 是完整 Git 模式多出來的部分。Mac 與 Windows 共用全部程式。

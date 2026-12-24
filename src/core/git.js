@@ -14,6 +14,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { setupEnvironment, resolveGitExecPath } = require('dugite');
+const { compare: compareOffice } = require('./office');
 const { isWin, TRASH, isSystemFolder, isReservedName } = require('./platform');
 
 class FriendlyError extends Error {
@@ -1257,6 +1258,8 @@ async function getDiff(dir, { sha, path: file, side }) {
   if (!before && !after) return { kind: 'binary', ...sizes };
   const images = [before, after].map((v) => v && imageUrl(file, v.data));
   if (images.some(Boolean)) return { kind: 'image', ...sizes, beforeImage: images[0], afterImage: images[1] };
+  const office = await compareOffice(file, [before, after]);
+  if (office) return { ...office, ...sizes };
 
   const decode = (enc) => (buf) => { try { return new TextDecoder(enc, { fatal: true }).decode(buf); } catch { return null; } };
   const bufs = [before, after].filter(Boolean).map((v) => v.data);

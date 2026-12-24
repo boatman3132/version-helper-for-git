@@ -1,10 +1,12 @@
 'use strict';
-/** 核對 Mac 與 Windows 的成品：版本相同、程式內容相同、內建的 Git 完整 */
+/** 核對 Mac 與 Windows 的成品：版本相同、程式內容相同、內建的 Git 完整，自動更新用的檔案可以使用 */
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const asar = require('@electron/asar');
+const { updateFile, prepareUpdate } = require('../src/core/platform');
 const root = path.join(__dirname, '..');
 const dist = path.join(root, 'dist');
 const { version, build } = require('../package.json');
@@ -36,3 +38,16 @@ const exe = path.join(dist, 'win-unpacked/VersionHelper.exe');
 const fd = fs.openSync(exe, 'r'); const b = Buffer.alloc(4096); fs.readSync(fd, b, 0, 4096, 0); fs.closeSync(fd);
 assert.equal(b.readUInt16LE(b.readUInt32LE(0x3c) + 4), 0x8664, 'Windows 執行檔不是 x64');
 console.log('✔ Windows 執行檔格式為 64 位元');
+
+// 自動更新時，App 會用固定的檔名到下載頁找檔案。Windows 用的就是安裝檔；Mac 是另一個壓縮檔，用 App 更新時的同一套檢查核對一次
+assert.equal(updateFile(version, 'win32'), targets[1].file);
+(async () => {
+  const zip = path.join(dist, updateFile(version, 'darwin'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-verify-'));
+  try {
+    await prepareUpdate(zip, temp, version);
+    const pack = (app) => hash(fs.readFileSync(path.join(app, 'Contents/Resources/app.asar')));
+    assert.equal(pack(path.join(temp, 'new', `${build.productName}.app`)), pack(path.join(dist, 'mac-arm64', `${build.productName}.app`)), 'Mac 自動更新用的檔案和安裝檔的內容不同');
+    console.log(`✔ Mac 自動更新用的檔案：內容和安裝檔相同，${(fs.statSync(zip).size / 1e6).toFixed(0)} MB`);
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+})();

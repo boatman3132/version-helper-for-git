@@ -12,6 +12,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { git, project, home } = require('../test/helpers');
+const { docx, xlsx } = require('../test/office-files');
+const { serve } = require('../test/fake-release');
 const root = path.join(__dirname, '..');
 const docs = path.join(root, 'docs');
 const PDF = '版本小幫手-使用說明書.pdf';
@@ -29,11 +31,11 @@ function diary(p) {
   };
 }
 
-async function launch(p, { identity, size }) {
+async function launch(p, { identity, size, update = '' }) {
   const data = path.join(p.root, 'data');
   fs.mkdirSync(data);
   if (identity) fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ identity }));
-  const env = { ...process.env, HOME: home }; delete env.ELECTRON_RUN_AS_NODE;
+  const env = { ...process.env, HOME: home, GIT_SIMPLE_UPDATE: update }; delete env.ELECTRON_RUN_AS_NODE;
   const app = await _electron.launch({ args: ['.', `--user-data-dir=${data}`, '--force-device-scale-factor=2'], cwd: root, env });
   const w = await app.firstWindow(); w.setDefaultTimeout(5000);
   await app.evaluate(({ dialog, shell, BrowserWindow }, o) => {
@@ -107,10 +109,12 @@ async function readme() {
   await p.write('行程.txt', `${plan[0]}\n第二天 秀姑巒溪泛舟，下午自由活動\n${plan[2]}\n第四天 搭火車回台北\n`);
   await p.write('預算.txt', '車票 1,200\n住宿 3,600\n泛舟 850\n');
   const t = await launch(p, { identity: who, size: [1120, 700] });
-  const shot = async (name) => { await t.shot(`${name}.png`); execFileSync('sips', ['--resampleWidth', '1680', path.join(docs, `${name}.png`)], { stdio: 'ignore' }); };
+  const shot = async (name, crop) => { await t.shot(`${name}.png`, [], crop); execFileSync('sips', ['--resampleWidth', '1680', path.join(docs, `${name}.png`)], { stdio: 'ignore' }); };
   await t.press('選擇資料夾'); await t.see('秀姑巒溪泛舟，下午自由活動'); await shot('save');
   await t.page('history'); await t.w.locator('.commit', { hasText: '第二天改成泛舟' }).first().click(); await t.see('這個版本改了 1 個檔案'); await shot('history');
-  await t.press('設定'); await t.dialog().getByText('使用模式').waitFor(); await shot('modes');
+  await t.press('設定'); await t.dialog().getByText('使用模式').waitFor();
+  const tall = await t.dialog().evaluate((e) => e.scrollHeight + 62); await t.app.evaluate(({ BrowserWindow }, y) => BrowserWindow.getAllWindows()[0].setContentSize(1120, y), tall); await t.w.waitForFunction((y) => innerHeight === y, tall); // 視窗拉高，才看得到全部的設定
+  await shot('modes', [0, 0, 1120, tall]);
   await t.close();
 }
 
@@ -144,6 +148,26 @@ async function firstUse() {
   await t.page('history'); await w.locator('.commit').first().click(); await t.press('取消這次提交'); await t.press('取消提交', t.dialog()); await t.see('已取消，檔案內容都還在');
   await t.press('儲存這個版本'); await t.see('已儲存 2 個檔案的版本'); assert.deepEqual((await git.run(p.dir, ['log', '--format=%an'])).stdout.trim().split('\n'), ['小花', who.name]);
   await t.w.click('#project'); await w.getByRole('menuitem', { name: '回到開始畫面' }).click(); await t.see('最近開啟');
+  await t.close();
+}
+
+/** 說明書第 4 章：Word 和 Excel 改了哪裡 */
+async function office() {
+  const p = await project('花東旅遊手冊');
+  await git.initRepo(p.dir);
+  const text = (fee, ...more) => docx(['花東三日旅遊企劃書', '集合：早上 7:30，台北車站東三門。', `費用：每人 ${fee}。`, ...more]);
+  const cost = (...items) => {
+    const sum = (r) => ({ f: `B${r}*C${r}`, v: items[r - 2][1] * 30, as: '#,##0' });
+    return xlsx({ 預算: [['項目', '單價', '人數', '小計'], ...items.map(([name, price], i) => [name, { v: price, as: '#,##0' }, 30, sum(i + 2)]), ['合計', null, null, { f: `SUM(D2:D${items.length + 1})`, v: items.reduce((n, x) => n + x[1] * 30, 0), as: '#,##0' }]] });
+  };
+  await diary(p)('寫好企劃書和預算', { '企劃書.docx': text('5,650 元，含住宿和車票'), '預算.xlsx': cost(['車票', 1200], ['住宿', 3600], ['泛舟', 850]) });
+  await p.write('企劃書.docx', text('5,450 元，含住宿、車票和保險', '報名：9 月 15 日前向小華報名。')); await p.write('預算.xlsx', cost(['車票', 1200], ['住宿', 3200], ['保險', 200], ['泛舟', 850]));
+  const t = await launch(p, { identity: who, size: SIZE });
+  const { w } = t; const pick = (f) => w.locator('.file', { hasText: f }).locator('.file-main').click();
+  const shot = async (file) => { const [a, b] = [await w.locator('.viewer').boundingBox(), await w.locator('.diff').boundingBox()]; await t.shot(file, [], [a.x, a.y, SIZE[0], Math.round(b.y + b.height + 16)]); };
+  await t.press('選擇資料夾'); await pick('企劃書.docx'); await t.see('報名：9 月 15 日前向小華報名。'); await t.see('新增的內容'); await t.see('刪除的內容'); await shot('guide/word.png');
+  await pick('預算.xlsx'); await t.see('改了 1 格，新增 1 列'); await t.see('公式的結果跟著變'); await shot('guide/excel.png');
+  await p.write('企劃書.docx', docx(['<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>花東三日旅遊企劃書</w:t></w:r></w:p>', '集合：早上 7:30，台北車站東三門。', '費用：每人 5,650 元，含住宿和車票。'])); await t.refresh(); await pick('企劃書.docx'); await t.see('文字沒有改變');
   await t.close();
 }
 
@@ -211,6 +235,19 @@ async function branches() {
   await t.page('cloud'); await t.shot('guide/cloud.png', [[null, t.button('用 GitHub 備份')]], [0, 0, 960, 380]);
   await t.press('用 GitHub 備份'); await t.button('建立並上傳', t.dialog()).waitFor(); await t.dialog().getByText('公開給所有人看').waitFor(); await t.press('取消', t.dialog());
   await t.close();
+}
+
+/** 說明書第 9 章：更新到新版本 */
+async function newVersion() {
+  const p = await project('花東旅遊手冊');
+  const site = await serve({ version: '0.5.0', size: 178e6 });
+  const t = await launch(p, { identity: who, size: SIZE, update: site.url });
+  await t.dialog().getByText('有新版本 0.5.0').waitFor();
+  await t.shot('guide/update.png', [[1, t.dialog().locator('label.check')], [2, t.button('更新', t.dialog()), 'right']], t.dialog());
+  await t.press(/^更新$/, t.dialog()); await t.dialog().getByText('新版本 0.5.0 準備好了').waitFor({ timeout: 20e3 }); await t.button('重新開啟並更新', t.dialog()).waitFor(); await t.press('下次打開時再更新', t.dialog());
+  await t.press('設定'); await t.dialog().getByLabel('有新版本時').selectOption({ label: '不要檢查' }); await t.press('套用', t.dialog()); await t.see('不會再檢查有沒有新版本');
+  await t.press('設定'); await t.press('檢查更新', t.dialog()); await t.dialog().getByText('有新版本 0.5.0').waitFor();
+  await t.close(); site.close();
 }
 
 /** GitHub 替標題產生的連結名稱 */
@@ -287,7 +324,7 @@ async function pdf() {
 module.exports = { docs, PDF, slug, pdf };
 if (require.main === module) (async () => {
   fs.mkdirSync(path.join(docs, 'guide'), { recursive: true });
-  await Promise.all([readme(), firstUse(), goBack(), branches()]);
+  await Promise.all([readme(), firstUse(), office(), goBack(), branches(), newVersion()]);
   console.log('✔ 說明書的每個步驟都和 App 相符，畫面已更新');
   console.log(`✔ docs/${PDF}（${await pdf()} KB）`);
   process.exit(0);

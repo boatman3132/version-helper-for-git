@@ -67,7 +67,15 @@ function attach(win) {
   win.webContents.on('render-process-gone', (_e, d) => console.log('[畫面] 意外結束', d.reason));
 }
 
-const menu = (getWindow) => (enabled ? [{ label: '測試', submenu: [
+/** 假裝 GitHub 上有新版本，用來看更新時的畫面。不會連到 GitHub，也不會真的更換 App */
+async function pretend(check) {
+  const { serve } = require(path.join(root, 'test/fake-release'));
+  process.env.GIT_SIMPLE_UPDATE = (await serve({ size: 20e6, seconds: 8 })).url;
+  check();
+}
+
+const menu = (getWindow, checkUpdate) => (enabled ? [{ label: '測試', submenu: [
+  { label: '模擬有新版本', click: () => pretend(checkUpdate) },
   { label: '打開測試紀錄', click: () => shell.openPath(logFile) },
   { label: '檢查畫面（開發者工具）', accelerator: 'Alt+CmdOrCtrl+I', click: () => getWindow()?.webContents.toggleDevTools() },
 ] }] : []);

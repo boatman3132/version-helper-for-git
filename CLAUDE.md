@@ -14,22 +14,27 @@
 
 ## 程式的位置
 - `src/core/git.js`：兩種模式共用的 Git 操作；`src/core/full.js`：完整模式多出來的
+- `src/core/office.js`：讀出 Word、Excel 的內容來比較改了哪裡，只用 Node 內建功能，不需要加裝套件。改過後除了 `test/office.test.js`，也要用真正的 Word、Excel 存出來的檔案試一次
+- `src/core/update.js`：查 GitHub 有沒有新版本、下載、核對；換上新版的方式兩邊不同，在 `platform.js`（Mac 直接換掉 App，Windows 執行安裝程式）。已經裝好的 App 都靠這裡更新，改壞了就只能請使用者自己重新下載，所以改過後一定要用 `npm run test:update` 真的更新一次
 - `src/renderer/app.js`：共用畫面與簡單模式；`src/renderer/full.js`：完整模式多出來的畫面
 - 會強制寫回檔案的 Git 指令，前面要先呼叫 `ensureNotCovering`／`ensureNoClobber`；處理衝突途中的取消、略過、繼續，要包在 `keepEdits` 裡，才不會弄丟使用者另外改過的檔案
 
 ## 指令
-- `npm run build`：測試 → 同時打包 Mac、Windows → 核對兩邊內容一致（交付前一律用這個）
+- `npm run build`：測試 → 同時打包 Mac、Windows → 核對兩邊內容一致 → 用打包好的 Mac App 真的自動更新一次（交付前一律用這個）
 - `npm test`、`npm run test:ui`：核心測試、視窗操作測試
 - 前面加上 `LIKE_WINDOWS=1`（三種測試都可以）：改用 Windows 內建 Git 的預設值，主要是文字檔會自動換成 CRLF。`npm run build` 會自動多跑一次核心測試
 - `npm run test:random`：隨機亂按，檢查使用者寫過的內容不會消失（約 1 分鐘）。改到會動檔案的程式時一定要跑
 - `npm run docs`：照著說明書操作真正的 App，步驟不符會直接失敗；通過後更新 `docs/` 裡的畫面和 PDF（約 6 秒，會跳出視窗）
-- `開啟測試版.command`：Mac 上免安裝測試，修改後自動更新
+- `npm run test:update`：把打包好的 Mac App 改成很舊的版本，讓它更新成 `dist/` 裡的版本（約 20 秒）；後面加上 `-- github`，改從真正的 GitHub 更新
+- `開啟測試版.command`：Mac 上免安裝測試，修改後自動更新。「測試」選單的「模擬有新版本」可以看更新時的畫面
 
 ## 發布新版本（使用者要求時才做）
 1. 修改 `package.json`、`package-lock.json` 的版本，以及 README 的下載連結（打包時會核對）。附帶的 Git、Electron 等版本有變時，同時更新 `THIRD-PARTY-NOTICES.md`。再執行 `npm run docs`，PDF 上才會是新的版本。
 2. `npm run build`，再用 `APP=…` 對打包好的 Mac App 跑一次 `npm run test:ui`。
-3. 推送程式碼後分三步發布：`gh release create v<版本> --draft` 建立草稿 → `gh release upload` 上傳 Mac 和 Windows 的安裝檔 → 兩個都完成後，才用 `gh release edit v<版本> --draft=false` 公開。不要一次做完：最後一步逾時的話，gh 會把整個草稿刪掉。
-4. 從公開網址重新下載兩個安裝檔，核對和 `dist/` 完全相同。
+3. 推送程式碼後分三步發布：`gh release create v<版本> --draft` 建立草稿 → `gh release upload` 上傳三個檔案（Mac 的 `.dmg`、Mac 自動更新用的 `-mac-update.zip`、Windows 的 `.exe`）→ 三個都完成後，才用 `gh release edit v<版本> --draft=false` 公開。不要一次做完：最後一步逾時的話，gh 會把整個草稿刪掉。
+   - 自動更新靠固定的格式：標籤是 `v<版本>`，檔名不能改，三個檔案缺一不可。公開之後，使用者的 App 就會開始更新，所以確定沒有問題才能公開。公開後才發現問題的話，發布更高的版本來修正；換掉同一版的檔案沒有用，已經更新過的 App 不會再下載。
+   - 發布說明要有 `## 這個版本改了什麼` 這一節，App 會顯示給使用者看；用白話寫，項目用 `-`，小標題用 `**粗體**`。
+4. 從公開網址重新下載三個檔案，核對和 `dist/` 完全相同，再執行 `npm run test:update -- github`。
 
 ## 注意
 - 這台 Mac 無法執行 Windows 版。`LIKE_WINDOWS=1` 只模擬 Git 的設定，不能代表真的在 Windows 執行過；回報時要說清楚 Windows 沒有實際執行過。

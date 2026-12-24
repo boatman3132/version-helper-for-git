@@ -1,12 +1,13 @@
 'use strict';
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, shell, nativeTheme, net: web } = require('electron');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const git = require('../core/git');
 const full = require('../core/full');
+const { createUpdater, SOURCE, PAGE } = require('../core/update');
 const dev = require('./dev');
-const { isWin, folderFromArgs, adoptSettings } = require('../core/platform');
+const { isWin, folderFromArgs, adoptSettings, updateDir, appBundle } = require('../core/platform');
 
 dev.prepare();
 
@@ -14,6 +15,7 @@ let win = null;
 let current = null; // 目前開啟的資料夾
 let pendingOpen = (dev.enabled && process.env.GIT_SIMPLE_OPEN) || null; // 視窗準備好之前收到的資料夾
 let pendingSettings = false; // 沒有視窗時從選單按了「設定」
+let returning = {}; // 剛更新完：updated 是新的版本，message 是更新前打到一半的說明
 let queue = Promise.resolve();
 let abort = null;
 let running = false;
@@ -46,9 +48,9 @@ const need = () => { if (!current) throw new git.FriendlyError('請先開啟一�
 /* ── 畫面可以呼叫的動作 ── */
 const handlers = {
   boot: async () => {
-    const [p, s] = [pendingOpen, pendingSettings];
-    pendingOpen = null; pendingSettings = false;
-    return { settings: s, mode: isFull() ? 'full' : 'simple', recent: (settings().recent ?? []).filter((d) => fs.existsSync(d)).map((d) => ({ dir: d, name: path.basename(d) })), open: p };
+    const [p, s, { updated, message }] = [pendingOpen, pendingSettings, returning];
+    pendingOpen = null; pendingSettings = false; returning = {};
+    return { updated, message, update: updater.state(), settings: s, mode: isFull() ? 'full' : 'simple', recent: (settings().recent ?? []).filter((d) => fs.existsSync(d)).map((d) => ({ dir: d, name: path.basename(d) })), open: p };
   },
   setMode: async ({ mode }) => {
     if (!['simple', 'full'].includes(mode)) throw new git.FriendlyError('請選擇要使用的模式。', 'BAD_CHOICE');
@@ -114,23 +116,55 @@ for (const m of ['stage', 'unstage', 'moveHunk', 'commitStaged', 'discardFiles',
 
 const NETWORK = new Set(['clone', 'connectRemote', 'createOnGitHub', 'sync', 'fetchRemotes', 'pull', 'push', 'pushTags', 'deleteRemoteBranch', 'addRemote', 'setRemoteUrl']);
 
+/** 執行畫面要求的動作，把結果或錯誤整理成畫面看得懂的樣子 */
+async function answer(e, all, name, args) {
+  if (e.sender !== win?.webContents || !Object.hasOwn(all, name)) return { ok: false, error: { message: '不支援的動作。', code: 'BAD_CALL' } };
+  try { return { ok: true, data: await all[name](args ?? {}) }; } catch (err) {
+    if (!(err instanceof git.FriendlyError)) console.error(name, err);
+    else dev.log(name, err);
+    return { ok: false, error: { message: err instanceof git.FriendlyError ? err.message : '發生沒有預期到的問題，請再試一次。', code: err.code ?? 'ERROR', data: typeof err.data === 'string' ? undefined : err.data, detail: typeof err.data === 'string' ? err.data : err instanceof git.FriendlyError ? undefined : String(err.message) } };
+  }
+}
 ipcMain.handle('call', async (e, method, args) => {
-  if (e.sender !== win?.webContents || !Object.hasOwn(handlers, method)) return { ok: false, error: { message: '不支援的動作。', code: 'BAD_CALL' } };
   // 一次只做一件事，避免兩個 Git 動作互相干擾
   const job = queue.then(async () => {
     running = true;
     if (NETWORK.has(method)) abort = new AbortController();
-    try { return { ok: true, data: await handlers[method](args ?? {}) }; }
-    catch (err) {
-      if (!(err instanceof git.FriendlyError)) console.error(method, err);
-      else dev.log(method, err);
-      return { ok: false, error: { message: err instanceof git.FriendlyError ? err.message : '發生沒有預期到的問題，請再試一次。', code: err.code ?? 'ERROR', data: typeof err.data === 'string' ? undefined : err.data, detail: typeof err.data === 'string' ? err.data : err instanceof git.FriendlyError ? undefined : String(err.message) } };
-    } finally { abort = null; running = false; }
+    try { return await answer(e, handlers, method, args); } finally { abort = null; running = false; }
   });
   queue = job;
   return job;
 });
 ipcMain.handle('cancel', () => abort?.abort());
+
+/* ── 更新到新版本 ── */
+/** 測試時改從這台電腦下載，不連到 GitHub */
+const local = () => (/^http:\/\/127\.0\.0\.1:\d+\//.test(process.env.GIT_SIMPLE_UPDATE ?? '') ? process.env.GIT_SIMPLE_UPDATE : null);
+const newUpdater = () => createUpdater({
+  current: app.getVersion(), app: appBundle(), dir: updateDir(app.getPath('userData')), real: app.isPackaged, args: process.argv.slice(1),
+  fetch: (...a) => web.fetch(...a), source: () => local() ?? SOURCE, settings, save: saveSettings,
+  notify: (state) => win?.webContents.send('update', state),
+});
+let updater = newUpdater();
+const watchUpdates = (opening) => { if (app.isPackaged || local()) updater.watch(opening); }; // 從程式碼執行時不用檢查
+/** 換好新版之後關閉 App，新版會自己打開 */
+function restart() {
+  if (!app.isPackaged) { saveSettings({ version: '0.0.0' }); app.relaunch(); } // 從程式碼執行時不會真的更換，只重新打開
+  app.quit();
+}
+const updateActions = {
+  state: () => updater.state(),
+  check: () => updater.check(),
+  accept: ({ always }) => updater.accept(always),
+  cancel: () => updater.cancel(),
+  later: () => updater.later(),
+  asked: () => updater.asked(),
+  setPrefer: ({ value }) => updater.setPrefer(value),
+  page: () => shell.openExternal(PAGE),
+  // 等手上的 Git 動作做完再更換
+  install: ({ message }) => { const job = queue.then(async () => { await updater.install({ dir: current, message }); restart(); }); queue = job.catch(() => {}); return job; },
+};
+ipcMain.handle('update', (e, action, args) => answer(e, updateActions, action, args));
 
 /* ── 視窗 ── */
 function openFolder(dir) {
@@ -153,17 +187,25 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   dev.attach(win);
   win.loadFile(path.join(__dirname, '../renderer/index.html'));
+  watchUpdates(true);
+}
+/** 上次已經準備好新版的話，先換上，再由新版打開視窗 */
+let opening = false;
+async function openWindow() {
+  if (opening) return;
+  opening = true;
+  try { if (await updater.apply({ dir: pendingOpen })) restart(); else if (!win) createWindow(); } finally { opening = false; }
 }
 
 function buildMenu() {
   const mac = process.platform === 'darwin';
-  const prefs = { label: '設定…', accelerator: 'CmdOrCtrl+,', click: () => { if (!win) { pendingSettings = true; createWindow(); } else { win.show(); win.webContents.send('menu-settings'); } } };
+  const prefs = { label: '設定…', accelerator: 'CmdOrCtrl+,', click: () => { if (!win) { pendingSettings = true; openWindow(); } else { win.show(); win.webContents.send('menu-settings'); } } };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ label: '版本小幫手 for Git', submenu: [{ role: 'about', label: '關於 版本小幫手 for Git' }, { type: 'separator' }, prefs, { type: 'separator' }, { role: 'hide', label: '隱藏' }, { role: 'hideOthers', label: '隱藏其他' }, { type: 'separator' }, { role: 'quit', label: '結束' }] }] : []),
-    { label: '檔案', submenu: [{ label: '開啟資料夾…', accelerator: 'CmdOrCtrl+O', click: () => { if (!win) createWindow(); else win.webContents.send('menu-open'); } }, ...(mac ? [] : [prefs]), { type: 'separator' }, { role: 'close', label: '關閉視窗' }] },
+    { label: '檔案', submenu: [{ label: '開啟資料夾…', accelerator: 'CmdOrCtrl+O', click: () => { if (!win) openWindow(); else win.webContents.send('menu-open'); } }, ...(mac ? [] : [prefs]), { type: 'separator' }, { role: 'close', label: '關閉視窗' }] },
     { label: '編輯', submenu: [{ role: 'undo', label: '還原' }, { role: 'redo', label: '重做' }, { type: 'separator' }, { role: 'cut', label: '剪下' }, { role: 'copy', label: '拷貝' }, { role: 'paste', label: '貼上' }, { role: 'selectAll', label: '全選' }] },
     { label: '顯示', submenu: [{ role: 'zoomIn', label: '放大' }, { role: 'zoomOut', label: '縮小' }, { role: 'resetZoom', label: '實際大小' }, { type: 'separator' }, { role: 'togglefullscreen', label: '全螢幕' }] },
-    ...dev.menu(() => win),
+    ...dev.menu(() => win, () => { saveSettings({ updates: undefined, update: undefined }); updater = newUpdater(); watchUpdates(true); }),
     { label: '視窗', submenu: [{ role: 'minimize', label: '縮到最小' }, { role: 'zoom', label: '縮放' }] },
   ]));
 }
@@ -177,15 +219,21 @@ else {
     const d = isWin && app.isPackaged && folderFromArgs(argv, fs.existsSync);
     if (d) openFolder(d);
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     nativeTheme.themeSource = 'light';
     if (isWin) {
       app.setAppUserModelId('tw.git-simple.app');
       if (app.isPackaged) pendingOpen ??= folderFromArgs(process.argv, fs.existsSync);
     }
-    buildMenu(); createWindow();
+    buildMenu();
+    if (await updater.apply({ dir: pendingOpen })) return restart();
+    const { updated, back } = await updater.settle();
+    returning = { updated, message: back?.message };
+    pendingOpen ??= back?.dir ?? null;
+    createWindow();
+    setInterval(() => watchUpdates(false), 3600e3);
     dev.watch({ getWindow: () => win, getFolder: () => current, setFolder: (d) => { pendingOpen = d; }, idle: () => queue });
-    app.on('activate', () => { if (!win) createWindow(); });
+    app.on('activate', () => { if (!win) openWindow(); });
   });
   app.on('before-quit', (e) => {
     abort?.abort();

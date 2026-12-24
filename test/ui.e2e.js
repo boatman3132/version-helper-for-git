@@ -8,6 +8,8 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { git, lf, home: HOME } = require('./helpers'); // 不讀取這台電腦的個人 Git 設定
 const core = require('../src/core/full');
+const { docx, table, xlsx } = require('./office-files');
+const { serve } = require('./fake-release');
 const SHOTS = process.env.SHOTS;
 const APP = process.env.APP; // 指定時測試打包好的 App
 const live = {};
@@ -16,18 +18,18 @@ const ONLY = process.argv[2];
 const me = { name: '小華', email: 'h@example.invalid' };
 
 const LIMIT = 40; // 每組情境最多幾秒
-/** settings：App 啟動前就存好的設定，例如 { mode: 'full' } */
-async function start(name, settings) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gsui-')));
-  const home = path.join(root, 'home'); fs.mkdirSync(home); if (process.env.LIKE_WINDOWS) fs.copyFileSync(path.join(HOME, '.gitconfig'), path.join(home, '.gitconfig'));
+/** settings：App 啟動前就存好的設定，例如 { mode: 'full' }；update：假的下載頁；again：接著上一次，用同一份設定重新打開 */
+async function start(name, settings, { update = 'http://127.0.0.1:9/latest', again } = {}) {
+  const root = again ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gsui-')));
+  const home = path.join(root, 'home'); fs.mkdirSync(home, { recursive: true }); if (process.env.LIKE_WINDOWS) fs.copyFileSync(path.join(HOME, '.gitconfig'), path.join(home, '.gitconfig'));
   if (settings) { fs.mkdirSync(path.join(root, 'data')); fs.writeFileSync(path.join(root, 'data/settings.json'), JSON.stringify({ identity: me, ...settings })); }
-  const env = { ...process.env, HOME: home }; delete env.ELECTRON_RUN_AS_NODE;
+  const env = { ...process.env, HOME: home, GIT_SIMPLE_UPDATE: update }; delete env.ELECTRON_RUN_AS_NODE; // 不連到真正的下載頁
   const args = [`--user-data-dir=${path.join(root, 'data')}`];
   const app = await _electron.launch(APP ? { executablePath: APP, args, env } : { args: ['.', ...args], cwd: path.join(__dirname, '..'), env });
   const w = await app.firstWindow(); w.setDefaultTimeout(4000); live[name] = w;
   const problems = [];
   w.on('pageerror', (e) => problems.push(String(e))); w.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
-  await app.evaluate(({ shell }, bin) => { shell.trashItem = async (p) => { const f = process.getBuiltinModule('node:fs'); f.mkdirSync(bin, { recursive: true }); f.renameSync(p, `${bin}/${Date.now()}`); }; shell.openPath = async () => ''; shell.showItemInFolder = () => {}; }, path.join(root, 'trash'));
+  await app.evaluate(({ shell }, bin) => { shell.trashItem = async (p) => { const f = process.getBuiltinModule('node:fs'); f.mkdirSync(bin, { recursive: true }); f.renameSync(p, `${bin}/${Date.now()}`); }; shell.openPath = async () => ''; shell.showItemInFolder = () => {}; shell.openExternal = async (u) => { globalThis.opened = u; }; }, path.join(root, 'trash'));
   const t = {
     root, app, w, problems, dir: path.join(root, '旅遊 手冊'),
     folder: (p) => app.evaluate(({ dialog }, d) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] }); }, p),
@@ -54,7 +56,8 @@ async function start(name, settings) {
       const size = (w2, h2) => app.evaluate(({ BrowserWindow }, s) => { const win = BrowserWindow.getAllWindows()[0]; win.setMinimumSize(900, 500); win.setContentSize(...s); }, [w2, h2]);
       await size(924, 560); await w.waitForFunction(() => innerWidth === 924);
       const out = await w.evaluate(() => [...document.querySelectorAll('.shell *, dialog, dialog *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).map((e) => `${e.tagName}.${e.className} ${e.textContent.slice(0, 30)}`));
-      out.push(...await w.evaluate(() => [...document.querySelectorAll('dialog .btn, .field-error:not(:empty)')].filter((e) => { const r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }).map((e) => `看不到「${e.textContent}」`)));
+      // 最下面一排按鈕和錯誤訊息要直接看得到，內容裡的按鈕捲動後看得到就好
+      out.push(...await w.evaluate(() => [...document.querySelectorAll('dialog .btn, .field-error:not(:empty)')].filter((e) => { if (!e.closest('.dialog-foot')) e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }).map((e) => `看不到「${e.textContent}」`)));
       const top = await w.evaluate(() => document.querySelector('.top')?.offsetHeight ?? 0);
       if (top > 66) out.push(`上方工具列換行了（${top}）`);
       if (SHOTS) await w.screenshot({ path: path.join(SHOTS, `${name}-小${n}.png`) });
@@ -64,8 +67,40 @@ async function start(name, settings) {
     log: (title) => w.locator('.commit', { hasText: title }).first(),
     end: async () => { ended.add(name); if (SHOTS) await w.screenshot({ path: path.join(SHOTS, `${name}-結束.png`) }); await app.close(); fs.rmSync(root, { recursive: true, force: true }); assert.deepEqual(problems, []); },
   };
-  fs.mkdirSync(t.dir);
+  fs.mkdirSync(t.dir, { recursive: true });
   return t;
+}
+
+const plan = (fee, last) => docx(['班級旅遊企劃書', '一、地點：花蓮，三天兩夜。', '二、時間：10 月 3 日到 10 月 5 日。', `三、費用：每人 ${fee}。`, table([['組別', '負責人'], ['活動組', '小華'], ['攝影組', last]]), '四、注意事項：請自備雨具。']);
+const cost = (price, more = []) => {
+  const rows = [['住宿', price, 40], ['車票', 1600, 40], ['門票', 350, 40], ...more];
+  const list = [['項目', '單價', '人數', '小計'], ...rows.map((r, i) => [...r, { f: `B${i + 2}*C${i + 2}`, v: r[1] * r[2], as: '#,##0' }])];
+  return xlsx({ 費用: [...list, ['合計', null, null, { f: `SUM(D2:D${rows.length + 1})`, v: rows.reduce((n, r) => n + r[1] * r[2], 0), as: '#,##0' }]], 名單: [['座號', '姓名'], [1, '小華'], [2, more.length ? '小美' : '小明']] });
+};
+async function office(id, mode) {
+  const t = await start(id, { mode }); const { w } = t; const full = mode === 'full';
+  const pick = (name) => w.locator('.file', { hasText: name }).locator('.file-main').click(); const lines = (kind) => w.locator(`.ln.${kind} span`).allTextContents();
+  await git.initRepo(t.dir); await t.commit('第一版', { '企劃書.docx': plan('5,000 元，含住宿和車票', '小明'), '預算.xlsx': cost(1800), '舊的.doc': Buffer.from('d0cf11e0a1b11ae1000000', 'hex'), '舊的.xlsx': cost(1) });
+  t.write('企劃書.docx', plan('5,800 元，含住宿、車票和保險', '小美')); t.write('預算.xlsx', cost(2200, [['保險', 200, 40]])); t.write('舊的.doc', Buffer.from('d0cf11e0a1b11ae1000001', 'hex')); t.write('新的.docx', docx(['第一段', '第二段'])); if (full) t.write('舊的.xlsx', cost(2));
+  await t.open(); await t.reload(4);
+  // Word：標出改過的句子和字
+  await pick('企劃書.docx'); await w.locator('.ln.del').nth(1).waitFor(); await t.shot('1Word');
+  assert.deepEqual(await lines('del'), ['三、費用：每人 5,000 元，含住宿和車票。', '攝影組 ｜ 小明']); assert.deepEqual(await lines('add'), ['三、費用：每人 5,800 元，含住宿、車票和保險。', '攝影組 ｜ 小美']);
+  assert.deepEqual(await w.locator('.ln mark').allTextContents(), ['5,000', '和', '5,800', '、', '和保險', '明', '美']); await t.small('Word');
+  // Excel：標出改過的格子，公式的結果跟著變不算修改
+  await pick('預算.xlsx'); await w.locator('.sheet').nth(1).waitFor(); await t.shot('2Excel');
+  await t.see('工作表「費用」'); await t.small('Excel');
+  assert.deepEqual(await w.locator('.sheet .edited').allTextContents(), ['18002200', '150,000174,000公式 =SUM(D2:D4) → =SUM(D2:D5)', '小明小美']); assert.deepEqual(await w.locator('.sheet tr.add td').allTextContents(), ['保險', '200', '40', '8,000']);
+  assert.deepEqual(await w.locator('.sheet .result').allTextContents(), ['72,00088,000']); await t.see('公式的結果跟著變');
+  await pick('舊的.doc'); await t.see('舊格式的檔案看不到改了哪裡'); await t.shot('3舊格式');
+  await pick('新的.docx'); await w.locator('.ln.add').nth(1).waitFor(); assert.deepEqual(await lines('add'), ['第一段', '第二段']); await t.shot('4新檔案');
+  // 儲存之後，在歷史紀錄也看得到；只改格式時說明清楚
+  if (full) { await t.b('全部加入'); await w.locator('.zone.staged .file').nth(4).waitFor(); await w.locator('.zone.staged .file', { hasText: '預算.xlsx' }).locator('.file-main').click(); await t.see('已暫存的修改'); await w.locator('.sheet').nth(1).waitFor(); }
+  await w.fill('#message', '調整費用'); await w.click('#commit'); await t.see(/已(儲存|提交) \d 個檔案/);
+  await t.page('history'); await t.log('調整費用').click(); await w.locator('.changed .file-main', { hasText: '預算.xlsx' }).click(); await w.locator('.sheet').nth(1).waitFor(); assert.equal(await w.locator('.sheet .edited').count(), 3); await t.shot('5歷史'); await t.small('歷史');
+  await w.locator('.changed .file-main', { hasText: '企劃書.docx' }).click(); await w.locator('.ln mark').first().waitFor();
+  t.write('新的.docx', docx(['<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>第一段</w:t></w:r></w:p>', '第二段'])); await t.page('save'); await t.reload(1); await pick('新的.docx'); await t.see('文字沒有改變'); await t.shot('6只改格式');
+  await t.end();
 }
 
 const flows = {
@@ -210,6 +245,45 @@ const flows = {
     await w.click('#settings'); await name.fill('小華'); await t.dlg('套用'); await t.see('名字已改成「小華」'); t.write('a.txt', '2\n'); await t.save('二'); assert.equal(await last(), '小華 <pc@example.invalid>'); assert.equal(fs.readFileSync(rc, 'utf8'), global);
     await w.click('#settings'); await t.dlgSee('使用模式'); assert.equal(await dlg.getByText('這台電腦的 Git 設定').count(), 0); await w.evaluate(() => document.querySelector('.toast')?.remove()); await name.fill('小華 '); await t.dlg('套用'); await dlg.waitFor({ state: 'detached' }); assert.equal(await w.locator('.toast').count(), 0); // 只多了空格，不算修改
     await t.end();
+  },
+  /** 兩種模式各跑一次 */
+  async Word和Excel() { await office('J', 'simple'); },
+  async Word和Excel完整模式() { await office('K', 'full'); },
+  /** 從程式碼執行時，流程和正式的 App 一樣，只差在最後不會真的換掉 App。真的更換由 npm run test:update 測試 */
+  async 更新到新版本() {
+    if (APP) return;
+    const site = await serve({ seconds: 1 }); site.hold = true; let t = await start('L', { mode: 'simple' }, { update: site.url }); let { w } = t; const dlg = () => w.locator('dialog'); const { version } = require('../package.json');
+    await git.initRepo(t.dir); await t.commit('初稿', { 'a.txt': '1\n' });
+    // 打開時就會詢問。選「先不要」的話，提示會留在畫面上
+    await t.dlgSee('有新版本 9.9.9'); await t.dlgSee(`你現在用的是 ${version} 版`); await t.shot('1詢問'); await dlg().getByText('這個版本改了什麼').click(); await t.dlgSee('檔案很多時，畫面不會再停住。'); assert.equal(await dlg().getByText('這一段不會顯示').count(), 0); await t.shot('2改了什麼'); await t.small('詢問');
+    await t.dlg('先不要'); await w.locator('.welcome #update', { hasText: '有新版本 9.9.9' }).waitFor(); await t.shot('3開始畫面'); assert.equal(t.settings().update.later.version, '9.9.9'); assert.equal(t.settings().updates, undefined);
+    // 想更新時再按提示；下載時照常使用
+    await t.open(); await w.locator('.side #update').click(); await dlg().getByText('以後有新版本時自動更新').click(); await t.dlg('更新'); await w.locator('#update', { hasText: /正在下載新版 \d+%/ }).waitFor(); await t.shot('4下載中'); await t.small('下載中');
+    await w.click('#update'); await t.dlgSee('下載時可以繼續使用'); await t.dlg('繼續下載'); t.write('a.txt', '2\n'); await t.save('下載時存的版本'); t.write('a.txt', '3\n'); await t.reload(1);
+    // 正在打字時不會跳出來打斷
+    await w.fill('#message', '打到一半'); site.hold = false; await w.locator('#update', { hasText: '新版本準備好了' }).waitFor(); await w.waitForTimeout(2000); assert.equal(await dlg().count(), 0); await w.click('#update'); await t.dlgSee('新版本 9.9.9 準備好了'); await t.shot('5準備好了'); await t.small('準備好了');
+    await t.dlg('下次打開時再更新'); await w.locator('#update', { hasText: '新版本準備好了' }).waitFor(); assert.equal(t.settings().updates, 'auto'); for (const h of site.seen) assert.deepEqual([h.cookie, h['user-agent']], [undefined, 'VersionHelper']);
+    await t.app.evaluate(({ app }) => { app.relaunch = () => {}; }); await w.click('#update'); const closed = t.app.waitForEvent('close'); await t.dlg('重新開啟並更新'); await closed; assert.deepEqual(t.problems, []); assert.deepEqual(t.settings().update.back, { dir: t.dir, message: '打到一半' });
+    // 更新完：回到同一個專案，打到一半的說明還在；之後改成自動下載，不會再跳出詢問
+    t = await start('L', null, { update: site.url, again: t.root }); ({ w } = t); await t.see(`已更新到 ${version} 版`); await w.waitForFunction(() => document.querySelector('#message')?.value === '打到一半'); assert.equal(await w.locator('#project').textContent(), '旅遊 手冊'); await t.shot('6更新完');
+    await w.locator('#update', { hasText: '新版本準備好了' }).waitFor(); await w.waitForTimeout(300); assert.equal(await dlg().count(), 0); assert.equal(t.settings().update.back, undefined); await t.end(); site.close();
+  },
+  async 更新的設定和例外() {
+    if (APP) return;
+    const site = await serve({ seconds: 1 }); const t = await start('M', { mode: 'full', update: { tried: '9.9.9' } }, { update: site.url }); const { w } = t; const dlg = w.locator('dialog'); const notice = (text) => w.locator('#update', { hasText: text }).waitFor(); const { version } = require('../package.json');
+    await git.initRepo(t.dir); await t.commit('初稿', { 'a.txt': '1\n' }); const settings = async () => { await w.click('#settings'); await t.dlgSee('使用模式'); }; const row = dlg.locator('.setting').first();
+    // 上次沒有換成功：請使用者自己下載
+    await t.dlgSee('上次自動更新沒有成功'); await t.shot('1請自己下載'); await t.small('請自己下載'); await t.dlg('打開下載頁'); assert.equal(await t.app.evaluate(() => globalThis.opened), encodeURI('https://github.com/boatman3132/version-helper-for-git#下載'));
+    // 設定：看新版本、不要檢查
+    await t.open(); await settings(); await t.dlgSee(`目前是 ${version} 版，有新版本 9.9.9`); await t.dlg('看看新版本'); await t.dlgSee('上次自動更新沒有成功'); await t.dlg('先不要');
+    await settings(); await dlg.locator('#prefer').selectOption('off'); await dlg.locator('#prefer').scrollIntoViewIfNeeded(); await t.shot('2設定'); await t.small('設定'); await t.dlg('套用'); await t.see('不會再檢查有沒有新版本'); await w.locator('#update').waitFor({ state: 'detached' }); assert.equal(t.settings().updates, 'off');
+    // 自己按「檢查更新」：已經是最新的、沒有回應、有新版本
+    site.publish('0.0.1'); await settings(); await t.dlg('檢查更新'); await t.dlgSee(`${version} 已經是最新的版本`); site.status = 503; await t.dlg('檢查更新'); await t.dlgSee('GitHub 現在沒有回應，請過一陣子再試一次。'); await t.shot('3沒有回應'); site.status = 200; site.publish('9.9.10'); await t.dlg('檢查更新'); await row.getByText('有新版本 9.9.10').waitFor();
+    // 下載到一半斷線，再試一次時取消
+    await t.dlg('看看新版本'); await t.dlgSee('要讓 App 自動更新嗎？'); site.cut = 1e6; await t.dlg('更新'); await notice('更新沒有完成'); await w.click('#update'); await t.dlgSee('下載到一半就斷線了'); await t.shot('4斷線'); site.cut = Infinity; site.hold = true; await t.dlg('再試一次'); await notice(/正在下載/); await w.click('#update'); await t.dlg('取消下載'); await notice('有新版本 9.9.10'); assert.equal(await dlg.count(), 0);
+    // 下載好的時候沒有在忙，就會主動通知；一直在動滑鼠的話，等停下來才會跳出來
+    await w.click('#update'); await t.dlg('更新'); await notice(/正在下載新版/); site.hold = false; for (let i = 0; i < 25; i++) { await w.mouse.move(600 + i, 300); await w.waitForTimeout(80); } await notice('新版本準備好了'); assert.equal(await dlg.count(), 0); await t.dlgSee('新版本 9.9.10 準備好了'); await t.dlg('下次打開時再更新'); await notice('新版本準備好了');
+    await settings(); assert.equal(await dlg.locator('#prefer').inputValue(), 'off'); await dlg.locator('#prefer').selectOption('ask'); await dlg.getByText('簡單模式', { exact: true }).click(); await t.dlg('套用'); await t.see('已切換到簡單模式，有新版本時會先問你'); await notice('新版本準備好了'); await t.end(); site.close();
   },
   async 暫存區與暫時收起() {
     const t = await start('E', { mode: 'full' }); const { w } = t;
