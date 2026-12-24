@@ -9,6 +9,7 @@ const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { inflateRawSync } = require('node:zlib');
 const Lang = require('./lang');
+const { followed } = require('./follow');
 
 const { T } = Lang;
 
@@ -231,9 +232,13 @@ function markWords(a, b, loose) {
   return [join(x, cx), join(y, cy)];
 }
 
-/** 逐段比較。loose：不管空格，頁數也比較準確（PDF 用的） */
-function compareParagraphs(a, b, loose) {
-  const [x, y] = [a, b].map((list) => list.map((p) => (loose ? bare(p.text) : p.text)));
+/** 比較時用的文字 */
+const keysOf = (list, loose) => list.map((p) => (loose ? bare(p.text) : p.text));
+
+/** 逐段比較。loose：不管空格，頁數也比較準確（PDF 用的）。moved：只有號碼跟著變的段落（見 follow.js），count 記下有幾個 */
+function compareParagraphs(a, b, loose, moved, count) {
+  const y = keysOf(b, loose);
+  const x = keysOf(a, loose).map((s, i) => moved[i]?.to ?? s);
   // 有多像：相鄰兩個字的組合有多少比例兩邊都有，或開頭和結尾有多少字相同
   const known = new Map();
   const pairsOf = (s) => known.get(s) ?? known.set(s, [...s].reduce((out, c, i, all) => (i ? out.set(all[i - 1] + c, (out.get(all[i - 1] + c) ?? 0) + 1) : out), new Map())).get(s);
@@ -252,6 +257,7 @@ function compareParagraphs(a, b, loose) {
   };
   const rows = align(common(x, y), x, y, (p, q) => closest(p, q, like));
   const changed = rows.map(([i, j]) => i < 0 || j < 0 || x[i] !== y[j]);
+  for (const [i, j] of rows) if (j >= 0 && moved[i] && x[i] === y[j]) count[moved[i].kind]++;
   const nearby = []; // 用來說明在第幾頁的段落。刪掉的段落看它後面那一段
   for (let k = rows.length - 1; k >= 0; k--) nearby[k] = rows[k][1] >= 0 ? b[rows[k][1]] : nearby[k + 1];
   const paged = [...a, ...b].some((p) => p.page > 1);
@@ -279,13 +285,15 @@ function compareParagraphs(a, b, loose) {
   return out;
 }
 
-/** 逐一比較各個部分：[內文, …其他部分]。names：其他部分的名稱 */
-function compareParts(a, b, names, loose) {
+/** 逐一比較各個部分：[內文, …其他部分]。names：其他部分的名稱。totals：PDF 各有幾頁。follow：有幾個號碼是跟著變的（pages 目錄的頁碼、refs 提到參考資料編號的段落） */
+function compareParts(a, b, names, loose, totals) {
+  const follow = { pages: 0, refs: 0 };
+  const moved = followed(...[a, b].map((parts) => parts.map((p) => keysOf(p, loose))), common, totals);
   const lines = a.flatMap((x, i) => {
-    const found = compareParagraphs(x, b[i], loose);
+    const found = compareParagraphs(x, b[i], loose, moved[i], follow);
     return i && found.length ? [{ t: '#', text: names[i - 1] }, ...found] : found;
   });
-  return { kind: 'doc', lines: lines.slice(0, MAX_LINES), truncated: lines.length > MAX_LINES };
+  return { kind: 'doc', lines: lines.slice(0, MAX_LINES), truncated: lines.length > MAX_LINES, follow };
 }
 
 /* ───────────── Word ───────────── */
@@ -293,9 +301,10 @@ function compareParts(a, b, names, loose) {
 const SYMBOLS = { F0FE: '☑', F0FD: '☒', F0A8: '☐', F06F: '☐', F0FC: '✓', F0FB: '✗' }; // 用「插入符號」放進去的核取方塊
 /** 圖片在文字裡記成「［圖片］」，前面藏著內容的代碼，換成另一張圖片時才看得出來；顯示之前再拿掉代碼 */
 const picture = (crc) => `\ue000${crc.toString(16)}\ue001${T`［圖片］`}\ue002`;
-const tidy = (s) => s.replace(/\ue000[0-9a-f]*\ue001|\ue002/g, '');
+const tidy = (s) => s.replace(/\ue000[0-9a-f]*\ue001|[\ue002-\ue004]/g, '');
 const SKIP = new Set(['Fallback', 'del', 'moveFrom', 'rt']); // 給舊程式看的重複內容、追蹤修訂裡刪掉和移走的內容、注音
 const PAGE_NUMBER = /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES)\b/i; // 頁碼是 Word 自動算的，每次存檔都可能不一樣，不算修改
+const [CONTENTS, PAGE_OF] = [/^\s*TOC\b/i, /^\s*PAGEREF\b/i]; // 目錄，以及目錄裡的頁碼
 
 /** 讀成一段一段的文字，表格的一列算一段。page：Word 上次存檔時，這一段在第幾頁 */
 function readParagraphs(zip, part) {
@@ -347,7 +356,7 @@ function readParagraphs(zip, part) {
         if (first) into.push({ text: row.cells.map((c) => c.map((p) => p.text).join(' ')).join(' ｜ '), page: first.page });
       }
     },
-    text(s) { if (reading === 't') add(s); else if (reading && fields.length) fields.at(-1).code += s; },
+    text(s) { if (reading === 't') add(PAGE_OF.test(fields.at(-1)?.code ?? '') && fields.some((f) => CONTENTS.test(f.code)) ? `\ue003${s}\ue004` : s); else if (reading && fields.length) fields.at(-1).code += s; },
   });
   return lines;
 }
@@ -434,7 +443,7 @@ function pdfParts([a, b]) {
 async function comparePdf(before, after) {
   const docs = await require('./pdf').readPdfs([before, after]);
   const parts = pdfParts(docs);
-  return { ...compareParts(parts.map((p) => p[0]), parts.map((p) => p[1]), [T`頁首和頁尾`, T`註腳`, T`註解`, T`表單`, T`注音`], true), pdf: true, pages: docs.map((d) => d.total), blank: docs[1].blank };
+  return { ...compareParts(parts.map((p) => p[0]), parts.map((p) => p[1]), [T`頁首和頁尾`, T`註腳`, T`註解`, T`表單`, T`注音`], true, docs.map((d) => d.total)), pdf: true, pages: docs.map((d) => d.total), blank: docs[1].blank };
 }
 
 /* ───────────── Excel ───────────── */
@@ -754,7 +763,7 @@ const whyNot = (e) => e.why ?? (e.code === 'ERR_BUFFER_TOO_LARGE' ? 'large' : 'b
 function readText(file, buf) {
   const type = path.extname(file);
   try {
-    if (WORD.test(type)) return readWord(buf).flat().map((p) => tidy(p.text));
+    if (WORD.test(type)) return readWord(buf).flat().map(({ text }) => (text.includes('\ue003') ? { id: text.replace(/\ue003[^\ue004]*\ue004/g, ''), text: tidy(text) } : tidy(text))); // 目錄的頁碼跟著變，不算修改
     if (!EXCEL.test(type)) return null;
     return readExcel(buf).flatMap(({ name, rows }) => [name, ...order(rows).map((r) => {
       const list = [...rows.get(r).values()];
@@ -762,10 +771,12 @@ function readText(file, buf) {
     })]);
   } catch (e) { return whyNot(e) === 'broken' ? null : []; }
 }
-/** 搜尋時用的 PDF 內容：[修改前, 修改後] 各自的一段一段。段落的分法要兩份一起看才知道，所以不能分開讀。id 相同就是沒有改過 */
+/** 搜尋時用的 PDF 內容：[修改前, 修改後] 各自的一段一段。段落的分法要兩份一起看才知道，所以不能分開讀。id 相同就是沒有改過，或只有號碼跟著變 */
 async function pdfTexts(before, after) {
-  const parts = pdfParts(await require('./pdf').readPdfs([before, after], true));
-  return [0, 1].map((k) => parts.flatMap((p) => p[k].map(({ text }) => ({ id: bare(text), text }))));
+  const docs = await require('./pdf').readPdfs([before, after], true);
+  const parts = pdfParts(docs);
+  const moved = followed(...[0, 1].map((k) => parts.map((p) => keysOf(p[k], true))), common, docs.map((d) => d.total));
+  return [0, 1].map((k) => parts.flatMap((p, n) => p[k].map(({ text }, i) => ({ id: (!k && moved[n][i]?.to) || bare(text), text }))));
 }
 
 /**
