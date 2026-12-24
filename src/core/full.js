@@ -298,13 +298,16 @@ async function plantRoot(dir, env) {
 }
 /** 執行重排。「併入前一個」之後兩邊的修改剛好互相抵銷時，Git 會停住；這時留下沒有內容的提交，繼續做完 */
 async function runThrough(dir, args, env, more = {}) {
-  let r = await run(dir, args, { env: { ...env, ...more }, ok: [0, 1, 128] });
+  // 從第一個提交開始整理時，Git 會先做一個暫時的空提交，連作者也要有名字。電腦沒有設定過 Git 的名字就會失敗，所以在這裡補上。
+  // 用 -c 只是預設值，不會改到原本那些提交的作者；用 GIT_AUTHOR_NAME 則會優先採用，所以不用
+  const who = ['-c', `user.name=${env.GIT_COMMITTER_NAME}`, '-c', `user.email=${env.GIT_COMMITTER_EMAIL}`];
+  let r = await run(dir, [...who, ...args], { env: { ...env, ...more }, ok: [0, 1, 128] });
   while (r.code !== 0 && /would make\s+it empty/i.test(r.stderr + r.stdout)) {
     const { done } = await rebaseSteps(dir);
     const into = PICK.exec(done.findLast((l) => PICK.test(l)))?.[1];
     if (!into || !/^f(ixup)? /.test(done.at(-1))) break;
     await run(dir, ['commit', '-q', '--amend', '--allow-empty', '--no-verify', '--cleanup=whitespace', '-F', '-'], { input: await text(dir, ['show', '-s', '--format=%B', into]), env });
-    r = await run(dir, ['rebase', '--continue'], { env, ok: [0, 1, 128] });
+    r = await run(dir, [...who, 'rebase', '--continue'], { env, ok: [0, 1, 128] });
   }
   return r;
 }
