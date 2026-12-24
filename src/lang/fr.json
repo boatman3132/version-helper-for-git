@@ -229,7 +229,7 @@
  "這裡面有另一個獨立的專案": "Il y a ici un autre projet indépendant",
  "它有自己的版本紀錄，所以不會一起儲存。要管理它，請另外開啟那個資料夾。": "Il a son propre historique et n’est donc pas enregistré avec celui-ci. Pour le gérer, ouvrez ce dossier séparément.",
  "讀取中…": "Chargement…",
- "正在忽略…": "Mise à l’écart…",
+ "正在忽略…": "Ajout aux fichiers ignorés…",
  "已忽略。可以從左上角專案選單的「已忽略的檔案」復原": "Fichier ignoré. Pour revenir en arrière, ouvrez « Fichiers ignorés » dans le menu du projet, en haut à gauche",
  "顯示檔案位置": "Afficher l’emplacement du fichier",
  "放棄這個檔案的修改…": "Abandonner les modifications de ce fichier…",
@@ -792,7 +792,7 @@
  "你另外改過的 {0} 個檔案，已另存在原本的檔案旁邊。": "{0} {0:autre fichier que vous aviez modifié a été enregistré à côté de l’original|autres fichiers que vous aviez modifiés ont été enregistrés à côté des originaux}.",
  "你另外改過的 {0} 個檔案，已移到{1}。": "{0} {0:autre fichier que vous aviez modifié a été déplacé|autres fichiers que vous aviez modifiés ont été déplacés} dans la {1}.",
  "你另外改過的檔案 {0}": "Vos autres modifications {0}",
- "{0}（找回）": "{0} (récupéré)",
+ "{0}（找回）": "{0} (récupérées)",
  "{0}（{1}）{2}": "{0} ({1}){2}",
  "還沒有任何版本可以取消。": "Il n’y a encore aucune version à annuler.",
  "請先回到最新版本。": "Revenez d’abord à la dernière version.",
@@ -964,6 +964,6 @@
  "實際大小": "Taille réelle",
  "全螢幕": "Plein écran",
  "視窗": "Fenêtre",
- "縮到最小": "Placer dans le Dock",
+ "縮到最小": "Réduire la fenêtre",
  "縮放": "Réduire/agrandir"
 }

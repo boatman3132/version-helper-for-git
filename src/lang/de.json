@@ -667,7 +667,7 @@
  "可能有 {0} 個檔案需要你選擇要保留哪一份。": "Eventuell musst du bei {0} {0:Datei|Dateien} wählen, was bleiben soll.",
  "{0} 個提交已經推送過，之後需要強制推送。": "{0} {0:Commit wurde|Commits wurden} bereits gepusht, danach ist ein Force-Push nötig.",
  "會帶入 {0} 個提交，更動 {1} 個檔案。": "Übernimmt {0} {0:Commit|Commits} und ändert {1} {1:Datei|Dateien}.",
- "整合分支的方式": "Art der Zusammenführung",
+ "整合分支的方式": "So werden die Zweige vereint",
  "合併": "Zusammenführen",
  "把這個分支的提交": "Nimm die Commits aus diesem Zweig",
  "接到這個分支後面": "und hänge sie an diesen Zweig an",
@@ -964,6 +964,6 @@
  "實際大小": "Originalgröße",
  "全螢幕": "Vollbild",
  "視窗": "Fenster",
- "縮到最小": "Im Dock ablegen",
+ "縮到最小": "Minimieren",
  "縮放": "Zoomen"
 }
