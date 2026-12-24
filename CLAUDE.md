@@ -26,7 +26,7 @@
 ## 發布新版本（使用者要求時才做）
 1. 修改 `package.json`、`package-lock.json` 的版本，以及 README 的下載連結（打包時會核對）。附帶的 Git、Electron 等版本有變時，同時更新 `THIRD-PARTY-NOTICES.md`。
 2. `npm run build`，再用 `APP=…` 對打包好的 Mac App 跑一次 `npm run test:ui`。畫面有改時，執行 `node scripts/screenshots.js` 更新 `docs/`。
-3. 推送程式碼後，用 `gh release create v<版本>` 把 Mac 和 Windows 的安裝檔放在同一個發布裡。
+3. 推送程式碼後分三步發布：`gh release create v<版本> --draft` 建立草稿 → `gh release upload` 上傳 Mac 和 Windows 的安裝檔 → 兩個都完成後，才用 `gh release edit v<版本> --draft=false` 公開。不要一次做完：最後一步逾時的話，gh 會把整個草稿刪掉。
 4. 從公開網址重新下載兩個安裝檔，核對和 `dist/` 完全相同。
 
 ## 注意
