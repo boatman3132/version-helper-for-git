@@ -4,8 +4,6 @@
 
 不用再存「最終版」、「最終版 2」、「真的最終版」。改壞了可以回到之前的樣子，想試試不同的做法，也不怕弄亂原本的檔案。
 
-![歷史紀錄：每一次儲存的版本都列在這裡，可以隨時回去看](docs/history.png)
-
 ## 下載
 
 | 你的電腦 | 安裝檔 |
@@ -16,6 +14,8 @@
 免費使用，也不需要另外安裝 Git。目前不支援 Intel 晶片的 Mac。
 
 > **這是測試版。** 第一次使用時，請先用練習用的資料夾試試看。Windows 版目前只檢查過安裝檔的內容，還沒有在實際的 Windows 電腦上完整測試，遇到問題歡迎[告訴我們](https://github.com/boatman3132/version-helper-for-git/issues)。
+
+![歷史紀錄：每一次儲存的版本都列在這裡，可以隨時回去看](docs/history.png)
 
 ### 在 Mac 上安裝
 
@@ -115,12 +115,12 @@
 
 ## 給開發者
 
-- `npm install`、`npm start`：開發模式
+- `npm install`、`npm start`：開發模式（第一次啟動時會自動下載 Electron）
 - `npm test`：核心功能測試
 - `npm run test:ui`：以滑鼠操作真正的視窗測試（設定 `APP` 可改測打包後的執行檔）
 - `npm run test:random`：隨機修改檔案和按各種功能，檢查內容不會消失、動作不會卡住
 - 以上三種測試前面加上 `LIKE_WINDOWS=1`，會改用 Windows 內建 Git 的預設值
 - `npm run build`：測試後同時打包 Mac 與 Windows 到 `dist/`，並核對兩邊的程式一致（需要在 Apple 晶片的 Mac 上執行）
-- Mac 上可以雙擊 `開啟測試版.command` 邊改邊測試，程式一有修改，App 就會自動更新並回到原本的資料夾。打開的資料夾是真的，請用練習用的資料夾
+- 啟動過一次後，Mac 上可以雙擊 `開啟測試版.command` 邊改邊測試，程式一有修改，App 就會自動更新並回到原本的資料夾。打開的資料夾是真的，請用練習用的資料夾
 
 `src/core` 是 Git 操作，`src/main` 是視窗與系統功能，`src/renderer` 是畫面。`core` 和 `renderer` 裡的 `full.js` 是完整 Git 模式多出來的部分。Mac 與 Windows 共用全部程式。
