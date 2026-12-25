@@ -13,7 +13,7 @@ const likeWindows = process.env.LIKE_WINDOWS === '1';
 fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tuseConfigOnly = true\n');
 if (likeWindows) fs.appendFileSync(path.join(home, '.gitconfig'), '[core]\n\tautocrlf = true\n\tsymlinks = false\n[rebase]\n\tautosquash = true\n');
 /** 不管換行格式，只比較內容 */
-const lf = (s) => (likeWindows ? String(s).replaceAll('\r\n', '\n') : String(s));
+const lf = (s) => (likeWindows || process.platform === 'win32' ? String(s).replaceAll('\r\n', '\n') : String(s));
 const git = require('../src/core/git');
 const identity = { name: '測試者', email: 't@example.invalid' };
 

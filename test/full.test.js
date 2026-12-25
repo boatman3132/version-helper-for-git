@@ -229,7 +229,7 @@ describe('完整模式：重排與整理提交', { concurrency: 4 }, () => {
     await p.done();
   });
   it('整理提交：改順序、合併、移除、改說明', async () => {
-    const p = await project("引'號 \"中文\""); await git.initRepo(p.dir); const c = [];
+    const p = await project(process.platform === 'win32' ? "引'號 中文" : "引'號 \"中文\""); await git.initRepo(p.dir); const c = [];
     for (const n of ['一', '二', '三', '四']) { await p.write(n, n); c.push((await git.commit(p.dir, { message: n, identity: { name: `作者${n}`, email: 'w@example.invalid' } })).sha); }
     const plan = await full.planHistory(p.dir, { sha: c[1] }); assert.deepEqual(plan.commits.map((x) => x.message), ['四', '三', '二']); assert.equal(plan.base, c[0]);
     const when = async (sha) => (await git.run(p.dir, ['show', '-s', '--format=%ad', sha])).stdout;

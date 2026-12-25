@@ -12,7 +12,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const { version } = require('../package.json');
 const others = CODES.filter((x) => x !== SOURCE);
 /** 每種語言的說明書和 README */
-const docs = Object.fromEntries(CODES.map((code) => { const dir = path.relative(root, place(code).dir); return [code, { ...place(code), folder: dir, guide: read(`${dir}/guide.md`), readmeFile: code === SOURCE ? 'README.md' : `${dir}/README.md`, readme: read(code === SOURCE ? 'README.md' : `${dir}/README.md`) }]; }));
+const docs = Object.fromEntries(CODES.map((code) => { const dir = path.relative(root, place(code).dir).replaceAll('\\', '/'); return [code, { ...place(code), folder: dir, guide: read(`${dir}/guide.md`), readmeFile: code === SOURCE ? 'README.md' : `${dir}/README.md`, readme: read(code === SOURCE ? 'README.md' : `${dir}/README.md`) }]; }));
 const dict = (code) => (code === SOURCE ? {} : JSON.parse(read(`src/lang/${code}.json`)));
 const sample = (code) => JSON.parse(read(`scripts/docs/${code}.json`));
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -78,7 +78,7 @@ test('說明書和 README：連結的檔案都在，每種語言之間都可以�
   const here = 'https://github.com/boatman3132/version-helper-for-git/';
   for (const [code, d] of Object.entries(docs)) for (const [f, text] of [[`${d.folder}/guide.md`, d.guide], [d.readmeFile, d.readme]]) {
     const links = [...text.matchAll(/\]\(([^)]+)\)|<img src="([^"]+)"/g)].map((m) => m[1] ?? m[2]);
-    const files = links.map((x) => { const [, to, anchor] = /^([^#]*)#?(.*)$/.exec(x); return x.startsWith(here) ? [/^(?:raw|blob)\/main\/(.+)$/.exec(to.slice(here.length))?.[1], anchor] : /^https?:/.test(x) ? [] : [to ? path.join(path.dirname(f), to) : f, anchor]; }).filter(([to]) => to);
+    const files = links.map((x) => { const [, to, anchor] = /^([^#]*)#?(.*)$/.exec(x); return x.startsWith(here) ? [/^(?:raw|blob)\/main\/(.+)$/.exec(to.slice(here.length))?.[1], anchor] : /^https?:/.test(x) ? [] : [to ? path.posix.join(path.dirname(f), to) : f, anchor]; }).filter(([to]) => to);
     for (const [to, anchor] of files) {
       assert.ok(fs.existsSync(path.join(root, decodeURI(to))), `${f} 連到不存在的 ${to}`);
       if (anchor) assert.ok([...read(decodeURI(to)).matchAll(/^#+ (.+)$/gm)].some((m) => slug(m[1]) === anchor), `${f} 連到的 ${to} 沒有「${anchor}」這一節`);

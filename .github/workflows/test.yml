@@ -1,0 +1,117 @@
+name: 自動測試
+
+on:
+  push:
+    branches: [main, '[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env: # 測試用的電腦比較慢，見 test/ui.e2e.js
+  JOBS: 2
+  SLOW: 4
+
+jobs:
+  mac: # GitHub 的 Mac 機器常常不夠用，所以三種測試排在同一台上
+    name: 核心測試、隨機操作、視窗操作（Mac）
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env: { SHOTS: '${{ github.workspace }}/shots' }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - id: ready
+        run: npm ci && npx install-electron && mkdir shots
+      # 前面的測試失敗時，後面的照樣執行，一次就看得到全部的結果
+      - run: npm test
+      - run: LIKE_WINDOWS=1 npm test
+        if: ${{ !cancelled() && steps.ready.conclusion == 'success' }}
+      - run: npm run test:random
+        if: ${{ !cancelled() && steps.ready.conclusion == 'success' }}
+      - run: npm run test:ui
+        if: ${{ !cancelled() && steps.ready.conclusion == 'success' }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: 畫面-Mac, path: shots, retention-days: 14 }
+  core:
+    name: 核心測試（Windows）
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+  random:
+    name: 隨機操作（Windows）
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run test:random -- 3 2 60
+  ui:
+    name: 視窗操作（Windows）
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: { SHOTS: '${{ github.workspace }}/shots' }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npx install-electron && mkdir shots
+      - run: npm run test:ui
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 畫面-Windows, path: shots, retention-days: 14 }
+  package:
+    name: 打包、核對、更新（Mac）
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env: { CSC_FOR_PULL_REQUEST: 'true' } # 打包工具在 PR 裡預設不簽章，沒有簽章的 Mac App 不能更新。這裡用的是不需要憑證的簽章
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build:mac
+      - run: npm run build:win
+      - run: npm run verify # 要先打包好兩邊
+      - uses: actions/upload-artifact@v7
+        with: { name: 安裝檔-Windows, path: dist/*.exe, compression-level: 0, retention-days: 14 }
+      - run: npm run test:update
+  install:
+    name: 安裝、更新、右鍵選單（Windows）
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: { SHOTS: '${{ github.workspace }}/shots', GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - uses: actions/download-artifact@v8
+        with: { name: 安裝檔-Windows, path: dist }
+      - run: npm ci
+      - run: npm run test:windows
+      - name: 用安裝好的 App 操作一遍
+        run: |
+          dist/VersionHelper-*-win-x64.exe /S
+          APP="$LOCALAPPDATA/Programs/version-helper-for-git/VersionHelper.exe" npm run test:ui -- Word # 包含 Excel、PDF 的比對和搜尋
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 畫面-Windows-安裝後, path: shots, retention-days: 14 }

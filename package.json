@@ -18,6 +18,7 @@
     "test:ui": "node test/ui.e2e.js",
     "test:random": "node test/random.js",
     "test:update": "node test/update.e2e.js",
+    "test:windows": "node test/windows.e2e.js",
     "build:mac": "electron-builder --mac --arm64",
     "dev": "GIT_SIMPLE_DEV=1 electron .",
     "build:win": "node scripts/fetch-git.js win32-x64 && electron-builder --win --x64",
