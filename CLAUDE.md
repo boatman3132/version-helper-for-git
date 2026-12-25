@@ -34,7 +34,14 @@
 - `npm run test:random`：隨機亂按，檢查使用者寫過的內容不會消失（約 1 分鐘）。改到會動檔案的程式時一定要跑
 - `npm run docs`：用每一種語言照著說明書操作真正的 App，步驟不符會直接失敗；通過後更新 `docs/` 裡的畫面和 PDF（一種語言約 10 秒，會跳出視窗）。後面加上語言時只做那幾種，例如 `npm run docs -- zh-TW ja`
 - `npm run test:update`：把打包好的 Mac App 改成很舊的版本，讓它更新成 `dist/` 裡的版本（約 20 秒）；後面加上 `-- github`，改從真正的 GitHub 更新
+- `npm run test:windows`：在真正的 Windows 上安裝上一個公開的版本、更新成 `dist/` 裡的版本、用右鍵選單開啟、再移除。會動到電腦上安裝的 App，所以只在 GitHub 的自動測試裡執行
+- 電腦比較慢時，`npm run test:ui` 前面加上 `JOBS=2 SLOW=4`：一次只做 2 組，等待的時間放寬成 4 倍
 - `開啟測試版.command`：Mac 上免安裝測試，修改後自動更新。「測試」選單的「模擬有新版本」可以看更新時的畫面
+
+## GitHub 自動測試
+- `.github/workflows/test.yml`：推送到 `main`、版本分支（例如 `0.6.0`）或開 PR 時，在 Mac 和 Windows 執行核心測試、隨機操作、視窗操作；在 Mac 打包兩邊的安裝檔並核對，再到 Windows 真的安裝、更新、用右鍵選單開啟、移除。畫面和安裝檔可以從那一次執行的頁面下載（安裝檔只用來試用，發布時還是用 `npm run build` 做出來的）
+- `.github/workflows/released.yml`：公開新版本之後，在 Windows 安裝前一個版本，從真正的 GitHub 更新一次。也可以在 Actions 頁面手動執行
+- Windows 才會遇到的差異：檔名不能有 `*`、`"`；Git 慢很多，所以隨機操作的步數比較少
 
 ## 發布新版本（使用者要求時才做）
 1. 修改 `package.json`、`package-lock.json` 的版本，以及 14 種語言的 README 裡的下載連結（打包時會核對）。附帶的 Git、Electron 等版本有變時，同時更新 `THIRD-PARTY-NOTICES.md`。再執行 `npm run docs`，PDF 上才會是新的版本。
@@ -45,5 +52,5 @@
 4. 從公開網址重新下載三個檔案，核對和 `dist/` 完全相同，再執行 `npm run test:update -- github`。
 
 ## 注意
-- 這台 Mac 無法執行 Windows 版。`LIKE_WINDOWS=1` 只模擬 Git 的設定，不能代表真的在 Windows 執行過；回報時要說清楚 Windows 沒有實際執行過。
+- 這台 Mac 無法執行 Windows 版。`LIKE_WINDOWS=1` 只模擬 Git 的設定，不能代表真的在 Windows 執行過；要看 GitHub 自動測試的 Windows 結果。自動測試用的是英文的 Windows Server，中文 Windows、Windows 11 的右鍵選單外觀、下載後的安全性警告、真正的雲端登入仍然要在實機確認。
 - electron-builder 在 Mac 打包時會略過 `.dll`，所以內建的 Git 必須走 `extraResources`。

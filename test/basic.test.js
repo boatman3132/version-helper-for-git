@@ -6,15 +6,16 @@ const { git, identity, project, code } = require('./helpers');
 
 describe('基本操作', { concurrency: 4 }, () => {
   it('在有中文和空格的資料夾建立 main，只儲存勾選的檔案', async () => {
+    const odd = process.platform === 'win32' ? '[a].txt' : '[a]*.txt'; // Windows 的檔名不能有星號
     const p = await project();
-    await p.write('報告 初稿.txt', '一\n'); await p.write('b.txt', 'b'); await p.write('.DS_Store', 'x'); await p.write('[a]*.txt', 's');
+    await p.write('報告 初稿.txt', '一\n'); await p.write('b.txt', 'b'); await p.write('.DS_Store', 'x'); await p.write(odd, 's');
     assert.equal((await p.state()).isRepo, false);
     await git.initRepo(p.dir);
     let s = await p.state();
     assert.equal(s.branch, 'main'); assert.equal(s.head, null);
-    assert.deepEqual(s.changes.map((c) => c.path).sort(), ['[a]*.txt', 'b.txt', '報告 初稿.txt'].sort());
+    assert.deepEqual(s.changes.map((c) => c.path).sort(), [odd, 'b.txt', '報告 初稿.txt'].sort());
     await assert.rejects(git.createBranch(p.dir, { name: 'x' }), code('UNBORN'));
-    await p.save('# 第一版', ['報告 初稿.txt', '[a]*.txt']);
+    await p.save('# 第一版', ['報告 初稿.txt', odd]);
     s = await p.state();
     assert.equal(s.head.subject, '# 第一版');
     assert.deepEqual(s.changes.map((c) => c.path), ['b.txt']);

@@ -1,0 +1,33 @@
+name: 公開之後的更新
+
+on:
+  release:
+    types: [published]
+  pull_request: # 修改這個檔案時先試一次
+    paths: [.github/workflows/released.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: 從真正的 GitHub 更新（Windows）
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: { JOBS: 2, SLOW: 4, SHOTS: '${{ github.workspace }}/shots', GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run test:windows -- github
+      - name: 用公開的安裝檔安裝，再操作一遍
+        shell: bash
+        run: |
+          gh release download --pattern '*-win-x64.exe' --dir dist
+          dist/VersionHelper-*-win-x64.exe /S
+          APP="$LOCALAPPDATA/Programs/version-helper-for-git/VersionHelper.exe" npm run test:ui -- Word # 包含 Excel、PDF 的比對和搜尋
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 畫面-Windows-公開版本, path: shots, retention-days: 14 }

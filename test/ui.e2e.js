@@ -1,5 +1,9 @@
 'use strict';
-/** 以滑鼠操作真正的 App。每組情境各自獨立、同時執行。截圖放在 SHOTS 指定的資料夾。 */
+/**
+ * 以滑鼠操作真正的 App。每組情境各自獨立、同時執行。截圖放在 SHOTS 指定的資料夾。
+ * 電腦比較慢時（例如 GitHub 的自動測試），用 JOBS 限制同時執行幾組，用 SLOW 把等待的時間放寬成幾倍。
+ */
+const { USERPROFILE } = process.env; // helpers 會換掉它；Windows 靠它找「下載」這些資料夾，所以啟動 App 時要用原本的
 const { _electron } = require('playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,23 +16,27 @@ const { docx, table, xlsx } = require('./office-files');
 const { pdf, layout } = require('./pdf-files');
 const { serve } = require('./fake-release');
 const Lang = require('../src/core/lang');
+const { trashName } = require('../src/core/platform');
 const SHOTS = process.env.SHOTS;
 const APP = process.env.APP; // 指定時測試打包好的 App
+const WIN = process.platform === 'win32';
 const live = {};
 const ended = new Set();
 const ONLY = process.argv[2];
 const me = { name: '小華', email: 'h@example.invalid' };
 
-const LIMIT = 60; // 每組情境最多幾秒
+const SLOW = Number(process.env.SLOW) || 1;
+const LIMIT = 60 * SLOW; // 每組情境最多幾秒
 /** settings：App 啟動前就存好的設定，例如 { mode: 'full' }，null 代表剛裝好、什麼設定都沒有；update：假的下載頁；again：接著上一次，用同一份設定重新打開 */
 async function start(name, settings, { update = 'http://127.0.0.1:9/latest', again } = {}) {
-  const root = again ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gsui-')));
+  const root = again ?? fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'gsui-'))); // native：Windows 的 RUNNER~1 這種短名稱要換成完整的
   const home = path.join(root, 'home'); fs.mkdirSync(home, { recursive: true }); if (process.env.LIKE_WINDOWS) fs.copyFileSync(path.join(HOME, '.gitconfig'), path.join(home, '.gitconfig'));
   if (!again && settings !== null) { fs.mkdirSync(path.join(root, 'data')); fs.writeFileSync(path.join(root, 'data/settings.json'), JSON.stringify({ lang: 'zh-TW', ...(settings && { identity: me, ...settings }) })); }
   const env = { ...process.env, HOME: home, GIT_SIMPLE_UPDATE: update }; delete env.ELECTRON_RUN_AS_NODE; // 不連到真正的下載頁
+  if (WIN) Object.assign(env, { USERPROFILE, LOCALAPPDATA: path.join(root, 'local') }); // Windows 的更新檔放在這裡，每組情境要分開
   const args = [`--user-data-dir=${path.join(root, 'data')}`];
   const app = await _electron.launch(APP ? { executablePath: APP, args, env } : { args: ['.', ...args], cwd: path.join(__dirname, '..'), env });
-  const w = await app.firstWindow(); w.setDefaultTimeout(4000); live[name] = w;
+  const w = await app.firstWindow(); w.setDefaultTimeout(4000 * SLOW); live[name] = w;
   const problems = [];
   w.on('pageerror', (e) => problems.push(String(e))); w.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
   await app.evaluate(({ shell }, bin) => { shell.trashItem = async (p) => { const f = process.getBuiltinModule('node:fs'); f.mkdirSync(bin, { recursive: true }); f.renameSync(p, `${bin}/${Date.now()}`); }; shell.openPath = async () => ''; shell.showItemInFolder = () => {}; shell.openExternal = async (u) => { globalThis.opened = u; }; }, path.join(root, 'trash'));
@@ -106,13 +114,25 @@ function flaws(lang) {
   const texts = [document.title, ...[...document.querySelectorAll('[title], [aria-label]')].flatMap((e) => [e.title, e.ariaLabel])];
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (walk.nextNode()) if (!walk.currentNode.parentElement.closest('script, [lang]:not(html)')) texts.push(walk.currentNode.data);
   for (const s of texts) if (s && ((!/^(zh|ja)/.test(lang) && /[\u3000-\u30ff\u4e00-\u9fff\uff01-\uff0a\uff0c\uff0e-\uff5e]/.test(s)) || /\{\d|undefined|NaN|\[object/.test(s))) out.add(`沒有翻譯：「${s.trim().slice(0, 60)}」`);
+  // 沒有字型的字會畫成一樣的空心方塊，和一定沒有字型的字（U+10FFFE）比對就知道。Mac 的方塊每個字不同，所以只有 Windows 比得出來
+  const pen = Object.assign(document.createElement('canvas'), { width: 40, height: 40 }).getContext('2d', { willReadFrequently: true }); pen.font = `24px ${getComputedStyle(document.body).fontFamily}`;
+  const draw = (c) => { pen.clearRect(0, 0, 40, 40); pen.fillText(c, 4, 30); return pen.getImageData(0, 0, 40, 40).data.join(); };
+  const box = draw('\u{10FFFE}'); const bad = [...new Set(texts.join(''))].filter((c) => /[^\p{M}\p{C}\p{Z}]/u.test(c) && draw(c) === box); if (bad.length) out.add(`沒有字型：「${bad.join('')}」`);
   return [...out];
+}
+/** 畫面上實際用到的字型 */
+async function fonts(w) {
+  const cdp = await w.context().newCDPSession(w); const used = {};
+  await cdp.send('DOM.enable'); await cdp.send('CSS.enable'); const { root } = await cdp.send('DOM.getDocument'); const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '#app *' });
+  for (const nodeId of nodeIds) for (const f of (await cdp.send('CSS.getPlatformFontsForNode', { nodeId })).fonts) used[f.familyName] = (used[f.familyName] ?? 0) + f.glyphCount;
+  await cdp.detach(); return Object.entries(used).sort((a, b) => b[1] - a[1]).map(([f, n]) => `${f}×${n}`).join('、');
 }
 /** 每種語言都把主要的畫面走一遍。分成兩組同時進行（part 是 1 或 2）。LANGS：只看其中幾種 */
 async function languages(part, mode) {
   const id = `${mode === 'full' ? 'Q' : 'P'}${part}`; const codes = (process.env.LANGS?.split(',') ?? Object.keys(Lang.NAMES)).filter((_, i) => i % 2 === part - 1); if (!codes.length) return;
   const ann = { name: 'Ann', email: 'ann@example.invalid' }; const save = (msg, files, day) => t.commit(msg, files, day, ann); const list = (n) => xlsx({ Cost: [['Item', 'Price', 'Total'], ['Hotel', n, { f: 'B2*2', v: n * 2 }]] }); const trip = (n, header) => pdf([...layout(['Trip plan', `Hotel: ${n} per night`, 'Bring a hat', 'Bring a map'], { header, rows: 2 }), ...(header ? [[], []] : [])]);
   const t = await start(id, { mode, identity: ann, recent: [] }); const { w } = t; const full = mode === 'full'; const bad = [];
+  await w.waitForFunction(() => typeof speak === 'function' && document.querySelector('.drop')); // 視窗剛出現時，程式可能還沒載入完
   /** 這個畫面用每種語言各看一次。open：打開對話框；again：重新讀取由主程式準備的文字 */
   const look = async (name, open, again) => {
     await w.evaluate(() => document.querySelector('.toast')?.remove());
@@ -121,6 +141,7 @@ async function languages(part, mode) {
       if (open) { await w.evaluate(open); await w.locator('dialog').waitFor(); }
       for (const x of await w.evaluate(flaws, lang)) bad.push(`${lang} ${name} ${x}`);
       if (SHOTS) await w.screenshot({ path: path.join(SHOTS, `${id[0]}-${lang}-${name}.png`) });
+      if (name === '修改' && !full) console.log(`  ${lang} 的字型：${await fonts(w)}`);
       if (open) { await w.keyboard.press('Escape'); await w.locator('dialog').waitFor({ state: 'detached' }); }
     }
     await w.evaluate(async () => { speak(await call('setLang', { lang: 'zh-TW' })); render(); });
@@ -278,7 +299,7 @@ const flows = {
     await w.locator('.file-main', { hasText: '封面.docx' }).click(); await w.locator('.side-card').first().waitFor(); await w.getByRole('button', { name: '整份用這個' }).nth(1).click(); await t.see('還剩 1 個檔案'); t.write('封面.docx', Buffer.from([0, 9])); t.write('說明.txt', '另外改過'); t.write('便條.txt', '新的');
     // 簡單模式平常沒有「我已經自己改好了」，真的用其他程式改過才會出現
     await w.locator('.option.ours').first().waitFor(); assert.equal(await w.getByRole('button', { name: /我已經自己改好了/ }).count(), 0); t.write('文案.txt', '我自己改好的'); await t.reload(); await t.see('按這個就會保留下來'); await t.shot('5自己改好'); await t.small('自己改好'); await t.b(/我已經自己改好了/); await t.see('都選好了');
-    await t.b(/取消合併，回到原本的樣子/); await t.dlgSee('修改都會留著'); await t.dlg(/取消合併/); await t.dlgSee('你另外改過的 2 個檔案，已移到垃圾桶'); await t.shot('6移到垃圾桶'); await t.dlg('知道了'); await w.locator('#nav-branches:not([disabled])').waitFor(); assert.equal((await t.state()).op, null);
+    await t.b(/取消合併，回到原本的樣子/); await t.dlgSee('修改都會留著'); await t.dlg(/取消合併/); await t.dlgSee(`你另外改過的 2 個檔案，已移到${trashName()}`); await t.shot('6移到垃圾桶'); await t.dlg('知道了'); await w.locator('#nav-branches:not([disabled])').waitFor(); assert.equal((await t.state()).op, null);
     assert.equal(t.read('說明.txt'), '另外改過'); assert.equal(t.read('便條.txt'), '新的'); assert.deepEqual([...fs.readFileSync(path.join(t.dir, '封面.docx'))], [0, 3]); const bin = path.join(t.root, 'trash'); assert.deepEqual([...fs.readFileSync(path.join(bin, fs.readdirSync(bin)[0], '封面.docx'))], [0, 9]); assert.equal(fs.readFileSync(path.join(bin, fs.readdirSync(bin)[0], '文案.txt'), 'utf8'), '我自己改好的'); assert.equal(t.read('文案.txt'), base('主線寫的', '主線尾'));
     fs.unlinkSync(path.join(t.dir, '便條.txt')); t.write('說明.txt', '說明'); await t.reload();
     // 改名、刪除、復原
@@ -364,7 +385,7 @@ const flows = {
   async 切換語言() {
     let t = await start('Q', null); let { w } = t; let say; const speaks = (code) => { const d = code === 'zh-TW' ? {} : require(`../src/lang/${code}.json`); say = (key, ...v) => (d[key] ?? key).replace(/#.*$/, '').replace(/\{(\d)\}/g, (_, i) => v[i]); };
     const [dlg, menus] = [() => w.locator('dialog'), () => t.app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.map((i) => i.label))];
-    const system = Lang.detect(await t.app.evaluate(({ app }) => app.getPreferredSystemLanguages())); assert.equal(await w.evaluate(() => Lang.code), system); assert.equal(t.settings().lang, system);
+    await w.locator('#lang-menu').waitFor(); const system = Lang.detect(await t.app.evaluate(({ app }) => app.getPreferredSystemLanguages())); assert.equal(await w.evaluate(() => Lang.code), system); assert.equal(t.settings().lang, system);
     // 開始頁：直接選語言，選單和視窗的標題也會換
     await w.click('#lang-menu'); assert.deepEqual(await w.getByRole('menuitem').allTextContents(), Object.values(Lang.NAMES)); await t.small('語言選單'); await w.getByRole('menuitem', { name: 'English' }).click(); speaks('en'); await t.see(say('選一個資料夾，開始管理版本')); assert.equal(t.settings().lang, 'en');
     assert.ok((await menus()).includes(say('編輯'))); assert.equal(await w.title(), say('版本小幫手 for Git')); await t.shot('1英文');
@@ -410,7 +431,12 @@ const flows = {
     // 只用鍵盤：Enter 打開第一個，Esc 回到路線圖
     await w.locator('#find').press('ControlOrMeta+a'); await w.keyboard.type('午餐'); await w.keyboard.press('Enter'); await w.waitForFunction(() => ui.found?.id === findId && ui.found.done); await w.keyboard.press('Enter'); await w.locator('.detail h2', { hasText: '更新時間' }).waitFor(); await w.locator('.ln.add').waitFor(); assert.deepEqual(await t.marked(), ['午餐', '午餐']); await w.keyboard.press('Escape'); await w.locator('#ref').waitFor(); assert.deepEqual(await t.marked(), []);
     // 用輸入法打到一半時，不會先搜尋，畫面自動更新也不會打斷
-    const ime = await w.context().newCDPSession(w); await w.locator('#find').focus(); await ime.send('Input.imeSetComposition', { text: 'ㄉㄢ', selectionStart: 2, selectionEnd: 2 }); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('focus')); await w.waitForTimeout(500);
+    const ime = await w.context().newCDPSession(w); await t.app.evaluate(({ BrowserWindow }) => { globalThis.blurs = 0; BrowserWindow.getAllWindows()[0].on('blur', () => { globalThis.blurs++; }); });
+    for (let k = 0; k < 5; k++) { // 別組情境剛好打開視窗、搶走焦點時，系統會結束選字，這時重打一次
+      await w.fill('#find', ''); await w.locator('#ref').waitFor(); await w.locator('#find').focus(); await t.app.evaluate(() => { globalThis.blurs = 0; }); // 先等上一次的搜尋清掉，選字時畫面不會更新
+      await ime.send('Input.imeSetComposition', { text: 'ㄉㄢ', selectionStart: 2, selectionEnd: 2 }); await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('focus')); await w.waitForTimeout(500);
+      if (!(await t.app.evaluate(() => globalThis.blurs))) break;
+    }
     assert.deepEqual(await w.evaluate(() => [document.getElementById('find').value, choosing(), !!document.getElementById('ref')]), ['ㄉㄢ', true, true]); await ime.send('Input.insertText', { text: '單價' }); await w.waitForFunction(() => ui.found?.id === findId && ui.found.done); assert.deepEqual(await w.locator('.found .commit-title').allTextContents(), ['調整單價', '第一次整理']); await w.keyboard.press('Escape');
     // 只看有標籤的版本；刪除標籤可以復原，同步後雲端也會刪除
     await w.locator('#ref').selectOption({ label: '有標籤的版本' }); await w.waitForFunction(() => document.querySelectorAll('.commit').length === 1); await t.page('cloud'); await t.see('個標籤等待更新'); await t.shot('4雲端'); await t.b(/立即同步/); await t.see('同步完成，標籤也更新了'); assert.equal(await cloudTags(), '送審-版本');
@@ -558,14 +584,29 @@ const flows = {
 
 (async () => {
   // 登入元件必須真的能執行，而且 git 找得到它（用不存在的網站，不會讀到任何真實帳號）
-  const gitHome = APP ? path.join(APP, '../../Resources/git') : path.join(__dirname, '../node_modules/dugite/git');
-  const gcm = require('node:child_process').spawnSync(path.join(gitHome, 'libexec/git-core/git-credential-manager'), ['--version'], { encoding: 'utf8' });
+  const gitHome = APP ? path.join(APP, WIN ? '../resources/git' : '../../Resources/git') : path.join(__dirname, '../node_modules/dugite/git');
+  const gcm = require('node:child_process').spawnSync(path.join(gitHome, WIN ? 'ucrt64/bin/git-credential-manager.exe' : 'libexec/git-core/git-credential-manager'), ['--version'], { encoding: 'utf8' });
   assert.match(gcm.stdout, /^\d+\.\d+/, `登入元件無法執行：${gcm.stderr}`);
   console.log('✔ 登入元件', gcm.stdout.split('+')[0].trim());
   const names = Object.keys(flows).filter((n) => !ONLY || n.includes(ONLY));
-  const [began, took] = [Date.now(), {}];
-  const res = await Promise.allSettled(names.map((n) => Promise.race([flows[n]().finally(() => { took[n] = Math.round((Date.now() - began) / 1000); }), new Promise((_, no) => setTimeout(() => no(new Error(`超過 ${LIMIT} 秒，已走到結尾：${[...ended]}`)), LIMIT * 1000))])));
-  res.forEach((r, i) => console.log(r.status === 'fulfilled' ? `✔ ${names[i]}（${took[names[i]]} 秒）` : `✘ ${names[i]}`, r.reason?.stack?.split('\n').filter((l) => !/node_modules/.test(l)).slice(0, 14).join('\n') ?? ''));
+  const line = [...names]; const done = {};
+  /** 一組做完再換下一組 */
+  const worker = async () => {
+    for (let n; (n = line.shift());) {
+      const began = Date.now(); let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`超過 ${LIMIT} 秒，已走到結尾：${[...ended]}`)), LIMIT * 1000); });
+      [done[n]] = await Promise.allSettled([Promise.race([flows[n](), late])]);
+      clearTimeout(timer);
+      if (done[n].status === 'fulfilled') console.log(`✔ ${n}（${Math.round((Date.now() - began) / 1000)} 秒）`);
+      else console.log(`✘ ${n}`, done[n].reason?.stack?.split('\n').filter((l) => !/node_modules/.test(l)).slice(0, 14).join('\n') ?? '');
+    }
+  };
+  await Promise.all(Array.from({ length: Number(process.env.JOBS) || names.length }, worker));
+  const res = names.map((n) => done[n]);
+  for (const [n, w] of Object.entries(live)) { // 沒有走完的，列出最後看到的提示和對話框
+    if (ended.has(n)) continue;
+    const last = await Promise.race([w.locator('.toast, dialog').allTextContents(), new Promise((r) => { setTimeout(r, 3000, []); })]).catch(() => []); if (last.length) console.log(`  ${n} 最後的提示：${last.join(' ／ ').replace(/\s+/g, ' ').slice(0, 500)}`);
+  }
   if (SHOTS && res.some((r) => r.status === 'rejected')) await Promise.all(Object.entries(live).map(([n, w]) => w.screenshot({ path: path.join(SHOTS, `${n}-失敗.png`), timeout: 2000 }).catch(() => {})));
   process.exit(res.some((r) => r.status === 'rejected') ? 1 : 0);
 })();
