@@ -62,6 +62,34 @@ describe('PDF 改了哪裡', () => {
     const list = (more, box) => pdf([[...sign(100, 'l', '健保卡'), ...(more ? sign(120, 'l', '環保餐具') : []), ...sign(140, 'l', '雨具'), ...sign(160, box, '同意參加'), ...row(180, 'n 是學生人數')]], { map: true });
     assert.deepEqual(lines(await diff(list(false, '¨'), list(true, 'þ'))), [' ● 健保卡', '+● 環保餐具', ' ● 雨具', '-【☐】 同意參加', '+【☑】 同意參加', ' n 是學生人數']);
   });
+  it('目錄的頁碼跟著變，只說有幾個；標題改了、不像頁碼的照樣列出來', async () => {
+    const make = (list, more = []) => pdf(layout(['目錄', ...list.map(([name, no]) => `${name}${'.'.repeat(70 - wide(name) * 2)} ${no}`), '內文從這裡開始', ...more, ...rules(60)], { rows: 12 }));
+    const old = [['壹、活動目的', 1], ['貳、小結', 2], ['參、費用', 4], ['肆、小結', 4], ['附錄', 9]];
+    const next = old.map(([name, no]) => [name, no + 1]);
+    const d = await diff(make(old), make(next));
+    assert.deepEqual([d.lines, d.follow], [[], { pages: 5, refs: 0 }]);
+    // 真正的修改照樣列出來
+    const more = await diff(make(old), make([...next.slice(0, 2), ['參、費用和保險', 5], ...next.slice(3), ['索引', 11]], ['新增的一段。']));
+    assert.deepEqual([changed(more), more.follow.pages], [['-參、費用……【4】', '+參、費用【和保險】……【5】', '+索引……11', '+新增的一段。'], 4]);
+    // 價目表也有虛線，但數字不是頁碼
+    const price = (n) => make([['紅茶', 30], ['綠茶', n], ['咖啡', 60]]);
+    assert.deepEqual(changed(await diff(price(35), price(40))), ['-綠茶……【35】', '+綠茶……【40】']);
+    const mixed = (n) => make([['紅茶', 5], ['綠茶', n], ['咖啡', 4]]);
+    assert.deepEqual(changed(await diff(mixed(2), mixed(3))), ['-綠茶……【2】', '+綠茶……【3】']);
+  });
+  it('參考資料的編號跟著變，只說影響幾段；改成引用另一筆，還是修改', async () => {
+    const book = (n, name) => `[${n}] ${name}，校外教學安全管理手冊，臺北市，教育出版社。`;
+    const make = (cites, books) => pdf(layout(['參考文獻的寫法', ...cites.map((c, i) => `第 ${i + 1} 項規定的說明請參考 ${c}，並依照學校的公告辦理。`), ...books.map((b, i) => book(i + 1, b))]));
+    const old = make(['[1]', '[2, 3]', '[2-4]', '[3]'], ['王一', '李二', '張三', '陳四']);
+    const d = await diff(old, make(['[1]', '[3, 4]', '[3-5]', '[4]'], ['王一', '林新', '李二', '張三', '陳四']));
+    assert.deepEqual([changed(d), d.follow], [[`+${book(2, '林新')}`], { pages: 0, refs: 6 }]);
+    const wrong = await diff(old, make(['[1]', '[3, 4]', '[3-5]', '[5]'], ['王一', '林新', '李二', '張三', '陳四']));
+    assert.deepEqual([changed(wrong).slice(0, 2), wrong.follow.refs], [['3', '5'].map((n, i) => `${'-+'[i]}第 4 項規定的說明請參考 [【${n}】]，並依照學校的公告辦理。`), 5]);
+    // 清單沒有變，只改了引用的編號
+    const same = ['王一', '李二', '張三'];
+    const only = await diff(make(['[1]'], same), make(['[2]'], same));
+    assert.deepEqual([changed(only).length, only.follow.refs], [2, 0]);
+  });
   it('同一份文件裡有整頁寬的文字，也有分成兩欄的文字', async () => {
     const make = (who) => {
       const text = Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 點：活動期間請聽從${i === 2 ? who : '帶隊老師'}的指示，不要單獨行動；身體不舒服時，請立刻說出來。`);
@@ -219,6 +247,13 @@ describe('在歷史紀錄裡搜尋 PDF 的內容', () => {
     // 還沒讀完就換成別的字
     search(again, x.dir, '住宿').catch(() => {}); await new Promise((r) => { setTimeout(r, 60); });
     assert.equal((await search(again, x.dir, '體育館')).length, 2);
+  });
+  it('只有目錄的頁碼跟著變的版本，不會出現在搜尋結果裡', async (t) => {
+    const x = await project(); await git.initRepo(x.dir); const finder = start(); t.after(() => { finder.stop(); return x.done(); });
+    const make = (add, ...more) => pdf(layout(['目錄', ...['活動目的', '費用說明', '注意事項'].map((name, i) => `${name}${'.'.repeat(50)} ${i + 1 + add}`), ...more, ...rules(60)], { rows: 12 }));
+    await x.write('a.pdf', make(0)); await x.save('一'); await x.write('a.pdf', make(1, '多了一段前言。')); await x.save('二');
+    assert.deepEqual(await search(finder, x.dir, '費用說明'), ['一 a.pdf+【費用說明】……2']);
+    assert.deepEqual(await search(finder, x.dir, '前言'), ['二 a.pdf+多了一段【前言】。']);
   });
   it('連續讀好幾份，其中有讀不出來的，後面的照樣讀得出來', async (t) => {
     const reader = createReader(); t.after(reader.stop); const file = (...text) => pdf(layout(text)); const texts = (list) => list.map((side) => side.map((p) => p.text).filter((s) => s !== '［頁碼］'));

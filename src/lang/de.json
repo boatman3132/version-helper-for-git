@@ -296,6 +296,8 @@
  "原本有 {0} 頁，現在有 {1} 頁。": "Vorher: {0} {0:Seite|Seiten}, jetzt: {1}.",
  "第 {0} 頁讀不到文字，可能是圖片。這一頁如果有修改，這裡看不出來。": "Der Text auf Seite {0} ist nicht lesbar, vielleicht ist sie ein Bild. Änderungen auf dieser Seite sind hier nicht sichtbar.",
  "第 {0} 頁讀不到文字，可能是圖片。這幾頁如果有修改，這裡看不出來。": "Der Text auf den Seiten {0} ist nicht lesbar, vielleicht sind sie Bilder. Änderungen auf diesen Seiten sind hier nicht sichtbar.",
+ "目錄有 {0} 個頁碼跟著改變。": "Im Inhaltsverzeichnis {0:hat|haben} sich {0} {0:Seitenzahl|Seitenzahlen} verschoben.",
+ "參考資料的編號跟著改變，影響 {0} 段文字。": "Die Nummern der Quellen haben sich verschoben, betroffen {0:ist|sind} {0} {0:Absatz|Absätze}.",
  "可能只改了圖片、格式或排版，或只是重新輸出。": "Vielleicht wurden nur Bilder, Formatierung oder Layout geändert, oder die PDF wurde nur neu exportiert.",
  "內容很長，只顯示前面的部分。": "Der Inhalt ist lang, daher wird nur der Anfang angezeigt.",
  "這是一個空白檔案": "Diese Datei ist leer",
@@ -667,7 +669,7 @@
  "可能有 {0} 個檔案需要你選擇要保留哪一份。": "Eventuell musst du bei {0} {0:Datei|Dateien} wählen, was bleiben soll.",
  "{0} 個提交已經推送過，之後需要強制推送。": "{0} {0:Commit wurde|Commits wurden} bereits gepusht, danach ist ein Force-Push nötig.",
  "會帶入 {0} 個提交，更動 {1} 個檔案。": "Übernimmt {0} {0:Commit|Commits} und ändert {1} {1:Datei|Dateien}.",
- "整合分支的方式": "Art der Zusammenführung",
+ "整合分支的方式": "So werden die Zweige vereint",
  "合併": "Zusammenführen",
  "把這個分支的提交": "Nimm die Commits aus diesem Zweig",
  "接到這個分支後面": "und hänge sie an diesen Zweig an",
@@ -964,6 +966,6 @@
  "實際大小": "Originalgröße",
  "全螢幕": "Vollbild",
  "視窗": "Fenster",
- "縮到最小": "Im Dock ablegen",
+ "縮到最小": "Minimieren",
  "縮放": "Zoomen"
 }

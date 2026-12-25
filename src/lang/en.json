@@ -296,6 +296,8 @@
  "原本有 {0} 頁，現在有 {1} 頁。": "It had {0} {0:page|pages} before and has {1} now.",
  "第 {0} 頁讀不到文字，可能是圖片。這一頁如果有修改，這裡看不出來。": "The text on page {0} can’t be read, so the page may be an image. If it was changed, you won’t see it here.",
  "第 {0} 頁讀不到文字，可能是圖片。這幾頁如果有修改，這裡看不出來。": "The text on pages {0} can’t be read, so they may be images. If they were changed, you won’t see it here.",
+ "目錄有 {0} 個頁碼跟著改變。": "{0} page {0:number|numbers} in the table of contents shifted.",
+ "參考資料的編號跟著改變，影響 {0} 段文字。": "Reference numbers shifted, affecting {0} {0:paragraph|paragraphs}.",
  "可能只改了圖片、格式或排版，或只是重新輸出。": "Only the images, formatting or layout may have changed, or the PDF was simply exported again.",
  "內容很長，只顯示前面的部分。": "This is long, so only the beginning is shown.",
  "這是一個空白檔案": "This is an empty file",

@@ -5,10 +5,10 @@ const { deflateSync } = require('node:zlib');
 const PAPER = [595, 842]; // A4
 const wide = (s) => [...s].reduce((n, c) => n + (c < '\u0100' ? 0.5 : 1), 0);
 
-/** 依照寬度（幾個中文字）換行。標點不放在行首，英文單字不拆開 */
+/** 依照寬度（幾個中文字）換行。標點不放在行首，英文、俄文和越南文這類有空格的文字，單字不拆開 */
 function wrap(text, width) {
   const lines = [''];
-  for (const w of text.match(/(?:[!-~]+|[^!-~])[，。、；：？！）」』]*/gu) ?? []) {
+  for (const w of text.match(/(?:[!-~\u00c0-\u024f\u0400-\u04ff\u1e00-\u1eff]+|[^!-~]\p{M}*)[，。、；：？！）」』]*/gu) ?? []) {
     if (wide(lines.at(-1) + w) > width && lines.at(-1)) lines.push('');
     if (w !== ' ' || lines.at(-1)) lines[lines.length - 1] += w;
   }

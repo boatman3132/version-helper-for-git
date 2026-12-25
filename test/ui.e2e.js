@@ -180,6 +180,9 @@ async function pdfs(t, full) {
   await t.page('history'); await t.log('調整簡章').click(); await w.locator('.changed .file-main', { hasText: '簡章.pdf' }).click(); await check(); await t.shot('10歷史'); await t.small('PDF歷史');
   assert.deepEqual(await t.find('九月十五日'), ['調整簡章']); await t.log('調整簡章').click(); await check(); assert.deepEqual(await t.marked(), ['九月十五日']); await t.shot('11搜尋'); assert.deepEqual(await t.find('學生證'), ['調整簡章', '加上 PDF']); assert.deepEqual(await w.locator('.found .commit', { hasText: '調整簡章' }).locator('.why-file').allTextContents(), ['壞掉.pdf']); await t.b('清除搜尋');
   t.write('新的.pdf', pdf(layout(['第一段', '第二段'], { size: 16 }))); await t.page('save'); await t.reload(1); await pick('新的.pdf'); await t.see('文字沒有改變'); await t.see('可能只改了圖片、格式或排版'); await t.shot('12只有排版');
+  // 目錄的頁碼跟著變：不逐段列出來，只說有幾個
+  const toc = (add) => pdf(layout(['目錄', ...['活動目的', '費用說明', '注意事項'].map((name, i) => `${name}${'.'.repeat(50)} ${i + 1 + add}`), ...Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 條　請遵守規定。`)], { rows: 12 }));
+  await t.commit('加上目錄', { '目錄.pdf': toc(0) }); t.write('目錄.pdf', toc(1)); await t.reload(1); await pick('目錄.pdf'); await t.see('文字沒有改變'); await t.see('目錄有 3 個頁碼跟著改變。'); await t.shot('13目錄');
 }
 async function office(id, mode) {
   const t = await start(id, { mode }); const { w } = t; const full = mode === 'full';

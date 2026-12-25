@@ -40,6 +40,7 @@ describe('翻譯', () => {
       'core/lang.js': true, 'core/words.js': true, 'main/dev.js': true, // 語言的名稱、看得懂的日期寫法、只有開發時才看得到的
       'core/office.js': [' ｜ ', '/general|通用/i'], 'core/search.js': [' ｜ '], // 表格的分隔線、Excel 的格式名稱
       'core/pdf.js': /^[/(^⺎︐〇]|^(\{0\})?　　$/, // 認出標點、編號、頁碼用的，和表格兩格中間的空白
+      'core/follow.js': /^\/(\^|\(|\\s\*)\[/, // 認出編號用的括號和標點
       'core/update.js': ['https://github.com/{0}#下載', '這個版本改了什麼'], // 下載頁的位置、發布說明的標題
       'main/main.js': ['Git簡易版', 'Git簡易版 測試模式'], // 以前的名稱
       'renderer/app.js': ['＋', '－'],
