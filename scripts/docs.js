@@ -307,8 +307,7 @@ async function newVersion() {
 /** GitHub 替標題產生的連結名稱 */
 const slug = (title) => title.toLowerCase().replace(/[^\p{L}\p{M}\p{Nd}\p{Pc}\- ]/gu, '').replace(/ /g, '-');
 
-/** 前面是 Mac 的字型，最後是 Linux 的。蘋方無法正常嵌入 PDF，會有些字搜尋不到，所以中文用黑體 */
-// 簡體中文不要用 Mac 的「黑體-簡」和「蘋方-簡」：放進 PDF 後，「见、页、网」會變成部首的字，搜尋不到
+/** 前面是 Mac 的字型，最後是 Linux 的。蘋方（PingFang）和黑體-簡（Heiti SC）放進 PDF 之後，「见、页、网」這類字會變成部首的字，搜尋不到，所以不用 */
 const FONTS = { 'zh-TW': "'Heiti TC', 'Microsoft JhengHei', 'Noto Sans CJK TC'", 'zh-CN': "'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC'", ja: "'Hiragino Sans', 'Yu Gothic', 'Noto Sans CJK JP'", ko: "'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR'", th: "'Thonburi', 'Leelawadee UI', 'Noto Sans Thai'" };
 /** 泰文的聲調符號預設會換成另一種字形，放進 PDF 就讀不回來，所以在 page() 關掉 */
 const font = () => `'Helvetica Neue', ${FONTS[Lang.code] ?? "Arial, 'Noto Sans'"}, sans-serif`;
