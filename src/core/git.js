@@ -1228,13 +1228,16 @@ function imageUrl(file, data) {
   return type && data && data.length < 15e6 ? `data:${type};base64,${data.toString('base64')}` : null;
 }
 
+/** 超過這個大小的檔案不讀進來比較。放了照片的 PDF 常常很大，但文字不多，所以放寬 */
+const previewLimit = (file) => (/\.pdf$/i.test(file) ? 60e6 : 15e6);
+
 async function blobAt(dir, tree, file) {
   const r = await run(dir, ['rev-parse', '--verify', '-q', `${tree}:${file}`], { ok: [0, 1, 128] });
   if (r.code !== 0) return null;
   const oid = r.stdout.trim();
   if ((await text(dir, ['cat-file', '-t', oid], { ok: [0, 128] })) !== 'blob') return null;
   const size = Number(await text(dir, ['cat-file', '-s', oid]));
-  return { size, data: size < 15e6 ? await blob(dir, oid) : null };
+  return { size, data: size < previewLimit(file) ? await blob(dir, oid) : null };
 }
 
 /** 不受使用者個人設定影響的比對格式 */
@@ -1274,7 +1277,7 @@ async function getDiff(dir, { sha, path: file, side }) {
   } else {
     before = side ? await blobAt(dir, ':0', file) : (await headSha(dir)) ? await blobAt(dir, 'HEAD', file) : null;
     const st = await fsp.lstat(disk).catch(() => null);
-    after = st?.isFile() ? { size: st.size, data: st.size < 15e6 ? await fsp.readFile(disk) : null } : null;
+    after = st?.isFile() ? { size: st.size, data: st.size < previewLimit(file) ? await fsp.readFile(disk) : null } : null;
     args = before ? [...(side ? [] : ['HEAD']), '--', file] : ['--no-index', '--', '/dev/null', file];
   }
   const sizes = { before: before?.size ?? null, after: after?.size ?? null };
@@ -1646,7 +1649,7 @@ module.exports = {
   ensureNotInUse, connectRemote, disconnectRemote, clone, sync, getCloudBranch, createOnGitHub,
   // 只給 full.js（完整 Git 模式）和 search.js 使用
   internals: {
-    SHA, PATCH, FORGET, text, test, splitZ, explain, needSha, inside, gitDir, readMemo, writeMemo, headSha, currentBranch, readStatus, getBranches, listStashes, getTracking,
+    SHA, PATCH, FORGET, text, test, splitZ, explain, needSha, inside, gitDir, readMemo, writeMemo, headSha, previewLimit, currentBranch, readStatus, getBranches, listStashes, getTracking,
     findOp, noteConflicts, conflictPath, ensureNoOp, ensureClean, ensureNoClobber, ensureNotCovering, blockerOf, ensureUnlocked, assertBranch, identityEnv, isPushed, checkUrl,
     moveToTrash, removeEmptyDirs, indexChanges, keepEdits, backOut, returnTo, splitPatch, startMerge, tagToDrop, noteGone, dropTags, tagIds, fetchFrom, matchTags, pushedTags,
   },

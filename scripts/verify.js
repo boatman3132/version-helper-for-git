@@ -10,11 +10,14 @@ const { updateFile, prepareUpdate } = require('../src/core/platform');
 const root = path.join(__dirname, '..');
 const dist = path.join(root, 'dist');
 const { version, build } = require('../package.json');
-const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+const readmes = ['README.md', ...fs.readdirSync(path.join(root, 'docs')).map((x) => `docs/${x}/README.md`).filter((f) => fs.existsSync(path.join(root, f)))].map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')]);
 const hash = (b) => createHash('sha256').update(b).digest('hex');
 const walk = (d, base = d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name), base) : [path.relative(base, path.join(d, e.name)).split(path.sep).join('/')])).sort();
 
-const src = Object.fromEntries(walk(path.join(root, 'src')).filter((f) => !f.endsWith('.DS_Store')).map((f) => [`src/${f}`, hash(fs.readFileSync(path.join(root, 'src', f)))]));
+// 讀 PDF 的套件只放用得到的檔案。升級之後檔名可能會變，所以要確認都在，也沒有多放
+const PDFJS = 'node_modules/pdfjs-dist';
+const reader = ['legacy/build/pdf.min.mjs', 'legacy/build/pdf.worker.min.mjs', ...walk(path.join(root, PDFJS, 'cmaps')).filter((f) => f.endsWith('.bcmap')).map((f) => `cmaps/${f}`)].map((f) => `${PDFJS}/${f}`);
+const src = Object.fromEntries([...walk(path.join(root, 'src')).filter((f) => !f.endsWith('.DS_Store')).map((f) => `src/${f}`), ...reader].map((f) => [f, hash(fs.readFileSync(path.join(root, f)))]));
 const targets = [
   { name: 'Mac', file: `VersionHelper-${version}-mac-arm64.dmg`, res: `mac-arm64/${build.productName}.app/Contents/Resources`, git: 'node_modules/dugite/git', gcm: 'libexec/git-core/git-credential-manager' },
   { name: 'Windows', file: `VersionHelper-${version}-win-x64.exe`, res: 'win-unpacked/resources', git: 'vendor/git-win32-x64', gcm: 'ucrt64/bin/git-credential-manager.exe' },
@@ -23,13 +26,13 @@ for (const t of targets) {
   const res = path.join(dist, t.res);
   const pack = path.join(res, 'app.asar');
   assert.equal(JSON.parse(asar.extractFile(pack, 'package.json')).version, version, `${t.name} 版本不同`);
-  const inside = asar.listPackage(pack, {}).map((f) => f.replace(/^[\\/]/, '').replaceAll('\\', '/')).filter((f) => f.startsWith('src/') && /\.\w+$/.test(f)).sort();
+  const inside = asar.listPackage(pack, {}).map((f) => f.replace(/^[\\/]/, '').replaceAll('\\', '/')).filter((f) => (f.startsWith('src/') || f.startsWith(PDFJS)) && /\.\w+$/.test(f) && f !== `${PDFJS}/package.json`).sort();
   assert.deepEqual(inside, Object.keys(src).sort(), `${t.name} 的程式檔案不一致`);
   for (const f of inside) assert.equal(hash(asar.extractFile(pack, f)), src[f], `${t.name} 的 ${f} 不是最新版本`);
   assert.deepEqual(walk(path.join(res, 'git')), walk(path.join(root, t.git)), `${t.name} 內建的 Git 不完整`);
   assert.ok(fs.existsSync(path.join(res, 'git', t.gcm)), `${t.name} 缺少登入元件`);
   assert.deepEqual(walk(path.join(res, 'licenses')), ['LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', ...walk(path.join(root, 'build/licenses'))].sort(), `${t.name} 缺少授權文件`);
-  assert.ok(readme.includes(`/releases/download/v${version}/${t.file}`), `README 的 ${t.name} 下載連結不是 ${version}`);
+  for (const [f, text] of readmes) assert.ok(text.includes(`/releases/download/v${version}/${t.file}`), `${f} 的 ${t.name} 下載連結不是 ${version}`);
   const out = path.join(dist, t.file);
   assert.ok(fs.statSync(out).mtimeMs >= fs.statSync(pack).mtimeMs, `${t.name} 安裝檔不是最新的`);
   console.log(`✔ ${t.name}：版本 ${version}，${inside.length} 個程式檔案一致，Git 與授權文件完整，安裝檔 ${(fs.statSync(out).size / 1e6).toFixed(0)} MB`);

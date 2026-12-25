@@ -5,11 +5,13 @@ const os = require('node:os');
 const path = require('node:path');
 // 測試不受這台電腦的個人 Git 設定影響
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-home-'));
-Object.assign(process.env, { HOME: home, USERPROFILE: home }); delete process.env.XDG_CONFIG_HOME;
+Object.assign(process.env, { HOME: home, USERPROFILE: home }); delete process.env.XDG_CONFIG_HOME; delete process.env.EMAIL;
 process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
 // LIKE_WINDOWS=1：套用 Windows 內建 Git 的預設值（文字檔會自動換成 CRLF），在 Mac 上先抓出只有 Windows 會遇到的問題
 const likeWindows = process.env.LIKE_WINDOWS === '1';
-if (likeWindows) fs.writeFileSync(path.join(home, '.gitconfig'), '[core]\n\tautocrlf = true\n\tsymlinks = false\n[rebase]\n\tautosquash = true\n');
+// useConfigOnly：不讓 Git 從電腦名稱推算信箱。很多電腦推算不出來，但 Mac 常常可以，忘記帶入名字的動作就不會被發現
+fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tuseConfigOnly = true\n');
+if (likeWindows) fs.appendFileSync(path.join(home, '.gitconfig'), '[core]\n\tautocrlf = true\n\tsymlinks = false\n[rebase]\n\tautosquash = true\n');
 /** 不管換行格式，只比較內容 */
 const lf = (s) => (likeWindows ? String(s).replaceAll('\r\n', '\n') : String(s));
 const git = require('../src/core/git');

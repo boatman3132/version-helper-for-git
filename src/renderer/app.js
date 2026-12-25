@@ -614,11 +614,13 @@ async function loadDiff(c, side) {
 }
 
 /** 看不到改了哪裡的原因 */
-let NO_PREVIEW;
+let NO_PREVIEW; // [標題, 說明, 只有修改前的讀不出來時的標題, 只有修改後的讀不出來時的標題]
 Lang.each(() => { NO_PREVIEW = {
-  locked: [T`這個檔案有密碼保護`, T`所以看不到裡面改了哪裡。`],
+  locked: [T`這個檔案有密碼保護`, T`所以看不到裡面改了哪裡。`, T`修改前的檔案有密碼保護`, T`修改後的檔案有密碼保護`],
   old: [T`舊格式的檔案看不到改了哪裡`, T`用 Word 或 Excel 另存成新格式（.docx 或 .xlsx），之後的修改就能在這裡看到。`],
   large: [T`這個檔案的內容太多`, T`沒辦法在這裡顯示改了哪裡。`],
+  scan: [T`讀不到這個 PDF 裡的文字`, T`它可能是掃描或拍照的圖片，所以看不出改了哪裡。`, T`讀不到修改前的 PDF 裡的文字`, T`讀不到修改後的 PDF 裡的文字`],
+  damaged: [T`這個 PDF 打不開`, T`它可能損壞了，或是還沒有存完。`, T`修改前的 PDF 打不開`, T`修改後的 PDF 打不開`],
 }; });
 /** 一段文字，改過的部分加上底色 */
 const marked = (text, marks) => (marks ? marks.map(([s, on]) => (on ? h('mark', s) : s)) : text || ' ');
@@ -643,6 +645,20 @@ function sheetView(s, { before, after }) {
     (s.more > 0 || s.hidden > 0) && h('p.hint', Lang.say(s.more > 0 && T`另外還有 ${s.more} 列沒有列出來。`, s.hidden > 0 && T`沒有改到的 ${s.hidden} 欄沒有列出來。`)));
 }
 
+/** PDF：頁數有沒有變、哪幾頁讀不到文字（例如 2、5–9） */
+function pdfNotes({ pages: [was, now], blank }) {
+  const runs = blank.reduce((out, n) => { if (out.at(-1)?.[1] === n - 1) out.at(-1)[1] = n; else out.push([n, n]); return out; }, []);
+  const list = runs.map(([a, b]) => (a === b ? a : `${a}–${b}`)).join(T`、`);
+  return [was && now && was !== now && T`原本有 ${was} 頁，現在有 ${now} 頁。`,
+    blank.length === 1 && T`第 ${list} 頁讀不到文字，可能是圖片。這一頁如果有修改，這裡看不出來。`,
+    blank.length > 1 && T`第 ${list} 頁讀不到文字，可能是圖片。這幾頁如果有修改，這裡看不出來。`].filter(Boolean).map((s) => h('p.hint', s));
+}
+
+/** 只是跟著變的號碼不逐段列出來，說有幾個就好（見 follow.js） */
+function followNotes({ pages, refs }) {
+  return [pages > 0 && T`目錄有 ${pages} 個頁碼跟著改變。`, refs > 0 && T`參考資料的編號跟著改變，影響 ${refs} 段文字。`].filter(Boolean).map((s) => h('p.hint', s));
+}
+
 /** tool：在每一段的開頭放一個按鈕（完整 Git 模式用來逐段暫存） */
 function diffView(d, tool) {
   if (d.kind === 'error') return empty(T`無法顯示內容`, d.message);
@@ -651,8 +667,8 @@ function diffView(d, tool) {
   }
   const whole = T`檔案一樣會完整存進版本，之後可以隨時取回。`;
   if (d.kind === 'binary') {
-    const [title, why = ''] = NO_PREVIEW[d.why] ?? [T`這種檔案無法在這裡預覽`];
-    return empty(title, Lang.say(why, whole), h('p.last', [d.before != null && T`修改前 ${sizeText(d.before)}`, d.after != null && T`修改後 ${sizeText(d.after)}`].filter(Boolean).join(T`，`)));
+    const [title, why = '', before, after] = NO_PREVIEW[d.why] ?? [T`這種檔案無法在這裡預覽`];
+    return empty({ before, after }[d.side] ?? title, Lang.say(why, whole), h('p.last', [d.before != null && T`修改前 ${sizeText(d.before)}`, d.after != null && T`修改後 ${sizeText(d.after)}`].filter(Boolean).join(T`，`)));
   }
   const legend = h('div.legend', h('span.add', T`新增的內容`), h('span.del', T`刪除的內容`));
   if (d.kind === 'sheets') {
@@ -661,9 +677,10 @@ function diffView(d, tool) {
     return h('div.diff', legend, d.sheets.map((s) => sheetView(s, d)));
   }
   if (d.kind === 'doc') {
-    if (!d.lines.length) return d.before && d.after ? empty(T`文字沒有改變`, Lang.say(T`可能只改了格式，例如字型、顏色、排版，或只是重新存檔。`, whole)) : empty(T`這個檔案裡沒有文字`, whole);
-    return h('div.diff', legend, d.lines.map((l, i) => l.t === '#' ? h('h3.part', l.text)
-      : l.t === '@' ? (l.page || (i > 0 && d.lines[i - 1].t !== '#')) && h('div.gap', l.page ? T`大約在第 ${l.page} 頁` : '⋯')
+    const notes = [...(d.pdf ? pdfNotes(d) : []), ...followNotes(d.follow)];
+    if (!d.lines.length) return d.before && d.after ? empty(T`文字沒有改變`, Lang.say(d.pdf ? T`可能只改了圖片、格式或排版，或只是重新輸出。` : T`可能只改了格式，例如字型、顏色、排版，或只是重新存檔。`, whole), ...notes) : empty(T`這個檔案裡沒有文字`, whole);
+    return h('div.diff', legend, notes, d.lines.map((l, i) => l.t === '#' ? h('h3.part', l.text)
+      : l.t === '@' ? (l.page || (i > 0 && d.lines[i - 1].t !== '#')) && h('div.gap', l.page ? (d.pdf ? T`第 ${l.page} 頁` : T`大約在第 ${l.page} 頁`) : '⋯')
         : h('div.ln', { class: `${TONE[l.t] ?? ''} ${l.marks ? 'marked' : ''}` }, h('i', { '+': '＋', '-': '－' }[l.t]), h('span', marked(l.text, l.marks)))),
     d.truncated && h('p.hint', T`內容很長，只顯示前面的部分。`));
   }

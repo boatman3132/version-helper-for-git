@@ -1,5 +1,7 @@
 # 版本小幫手 for Git
 
+**繁體中文** · [简体中文](docs/zh-CN/README.md) · [English](docs/en/README.md) · [日本語](docs/ja/README.md) · [한국어](docs/ko/README.md) · [Deutsch](docs/de/README.md) · [Español](docs/es/README.md) · [Français](docs/fr/README.md) · [Italiano](docs/it/README.md) · [Português (Brasil)](docs/pt-BR/README.md) · [Русский](docs/ru/README.md) · [Tiếng Việt](docs/vi/README.md) · [ไทย](docs/th/README.md) · [Bahasa Indonesia](docs/id/README.md) <!-- languages -->
+
 幫你的資料夾保留每一個版本，隨時可以回到過去。給完全不懂程式的人使用，全部用滑鼠操作，不需要輸入任何指令。
 
 不用再存「最終版」、「最終版 2」、「真的最終版」。改壞了可以回到之前的樣子，想試試不同的做法，也不怕弄亂原本的檔案。
@@ -8,8 +10,8 @@
 
 | 你的電腦 | 安裝檔 |
 | --- | --- |
-| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.5.0/VersionHelper-0.5.0-mac-arm64.dmg)**（184 MB） |
-| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.5.0/VersionHelper-0.5.0-win-x64.exe)**（152 MB） |
+| Mac（M1 或更新的 Apple 晶片，macOS 13 以上） | **[下載 Mac 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.6.0/VersionHelper-0.6.0-mac-arm64.dmg)**（185 MB） |
+| Windows 10 或 11（64 位元） | **[下載 Windows 版](https://github.com/boatman3132/version-helper-for-git/releases/download/v0.6.0/VersionHelper-0.6.0-win-x64.exe)**（153 MB） |
 
 免費使用，也不需要另外安裝 Git。目前不支援 Intel 晶片的 Mac。
 
@@ -52,13 +54,13 @@
 1. 選擇或拖入一個資料夾，按「開始管理」。
 2. 改完檔案後，在「儲存版本」看看改了哪裡，寫一句說明，按「儲存這個版本」。第一次會問你的名字，之後可以在「設定」修改。
 3. 想回到過去時，到「歷史紀錄」選一個版本，按「轉移到這個版本」，先看看當時的樣子。看完可以回到最新版本；確定要用回當時的內容，再按「恢復成這個版本」。
-4. 重要的版本可以加上標籤。版本多了以後，在「歷史紀錄」搜尋就找得到：標籤、說明、檔名、日期，或是改過的內容都可以，包括 Word 和 Excel 裡的字。
+4. 重要的版本可以加上標籤。版本多了以後，在「歷史紀錄」搜尋就找得到：標籤、說明、檔名、日期，或是改過的內容都可以，包括 Word、Excel 和 PDF 裡的字。
 
 每個步驟的圖片，以及分支、還原和雲端備份的用法，都在[說明書](docs/guide.md)裡。
 
 ![儲存版本：左邊是改過的檔案，右邊是改了哪些內容](docs/save.png)
 
-文字檔、圖片、Word（.docx）和 Excel（.xlsx）都能直接看到改了哪裡。Word 會標出改過的字，Excel 會標出哪一格從什麼改成什麼：
+文字檔、圖片、Word（.docx）、Excel（.xlsx）和 PDF 都能直接看到改了哪裡。Word 和 PDF 會標出改過的字，Excel 會標出哪一格從什麼改成什麼：
 
 <img src="docs/guide/excel.png" width="464" alt="預算.xlsx 改過的地方：住宿的單價從 3,600 改成 3,200，並多了保險這一列">
 
@@ -133,7 +135,7 @@
 - `npm test`：核心功能測試
 - `npm run test:ui`：以滑鼠操作真正的視窗測試（設定 `APP` 可改測打包後的執行檔）
 - `npm run test:random`：隨機修改檔案和按各種功能，檢查內容不會消失、動作不會卡住
-- `npm run docs`：照著說明書操作真正的視窗，重新拍下 README 和說明書的畫面，並產生 PDF（需要 Mac）
+- `npm run docs`：用 14 種語言照著說明書操作真正的視窗，重新拍下 README 和說明書的畫面，並產生 PDF。後面加上語言代碼可以只做其中幾種，例如 `npm run docs -- en ja`
 - 前面三種測試加上 `LIKE_WINDOWS=1`，會改用 Windows 內建 Git 的預設值
 - `npm run test:update`：用打包好的 Mac App 真的自動更新一次（要先打包）
 - `npm run build`：測試後同時打包 Mac 與 Windows 到 `dist/`，核對兩邊的程式一致，再執行一次自動更新（需要在 Apple 晶片的 Mac 上執行）

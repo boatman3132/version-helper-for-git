@@ -14,6 +14,9 @@ Full licence texts are in the `licenses` folder of the installed app.
 | dugite | 3.3.4 | MIT | https://github.com/desktop/dugite |
 | Git LFS | 3.8.1 | MIT | https://github.com/git-lfs/git-lfs/tree/v3.8.1 |
 | Git Credential Manager | 2.9.1 | MIT | https://github.com/git-ecosystem/git-credential-manager |
+| pdf.js（pdfjs-dist，讀取 PDF 的文字） | 6.5.438 | Apache-2.0 | https://github.com/mozilla/pdf.js/tree/v6.5.438 |
+| Adobe CMap Resources（pdf.js 附帶的中日韓文字對照表） | 隨 pdf.js 提供 | BSD-3-Clause | https://github.com/adobe-type-tools/cmap-resources |
+| core-js（pdf.js 附帶） | 3.51.0 | MIT | https://github.com/zloirock/core-js/tree/v3.51.0 |
 | Electron | 45.8.2 | MIT | https://github.com/electron/electron/tree/v45.8.2 |
 
 - Git 的執行檔直接取自 dugite-native 發布的檔案，沒有修改。App 是以獨立程式的方式呼叫 Git。
